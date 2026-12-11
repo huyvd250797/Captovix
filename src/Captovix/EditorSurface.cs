@@ -136,6 +136,7 @@ public sealed partial class EditorSurface : FrameworkElement
         }
         if(_draft is {} draft)dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(25,0,139,146)),new Pen(Brushes.Teal,1/InteractionScale){DashStyle=DashStyles.Dash},draft);
         dc.Pop();dc.Pop();dc.Pop();dc.Pop();dc.Pop();
+        DrawAdaptiveGridAndRuler(dc,layout);
     }
     private Point SourcePoint(MouseEventArgs e)
     {

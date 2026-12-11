@@ -51,6 +51,7 @@ public partial class MainWindow
     private DateTimeOffset? _lastAutoAttempt;
     private async Task AutoCheckUpdatesAsync()
     {
+        if(App.IsTestProcess)return;
         try
         {
             // Allow the Editor to finish opening; check once per app session, then at most every30minutes.

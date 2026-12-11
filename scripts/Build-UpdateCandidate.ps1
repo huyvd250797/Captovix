@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$SkipInstaller,
     [switch]$AllowUnconfiguredLicensing,
     [string]$UpdateSource = '',
@@ -22,6 +22,7 @@ if (-not $AllowUnconfiguredLicensing) {
 & (Join-Path $PSScriptRoot 'Ensure-MediaEngine.ps1')
 $artifactRoot = Join-Path $projectRoot 'artifacts' 
 $payload = Join-Path $artifactRoot 'win-x64'
+if (Test-Path (Join-Path $artifactRoot 'candidate-checkpoint.json')) { Remove-Item (Join-Path $artifactRoot 'candidate-checkpoint.json') -Force }
 $releases = Join-Path $artifactRoot 'releases'
 foreach ($folder in @($payload,$releases)) {
     if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
@@ -30,20 +31,21 @@ foreach ($folder in @($payload,$releases)) {
 # Supply the previous release's nupkg files to enable delta generation. Never
 # put unreleased/test packages in this directory.
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
+# Fail fast on shared WPF compiler errors before running dependent suites.
+python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'candidate-tests/compile-preflight')
+if ($LASTEXITCODE -ne 0) { throw 'Compile preflight failed; see artifacts/candidate-tests/compile-preflight. Regression not started.' }
 dotnet run --project tests/InstallerContractChecks/InstallerContractChecks.csproj -c Release -- $projectRoot
 if ($LASTEXITCODE -ne 0) { throw 'Installer argument regression checks failed.' }
 # Focused feature candidate: retention, startup, callout, recording region, installer and updater checks are mandatory; full suite separately.
-$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks')
+$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks','CoreDataSafetyWindowsChecks','EditorWindowsChecks','ConnectorWindowsChecks','FocusPrivacyWindowsChecks','SmartLibraryWindowsChecks','SafeStorageWindowsChecks','QuickCaptureExperienceWindowsChecks','AdaptiveEditorWindowsChecks','SmartAnnotationWindowsChecks','OcrChecks','OcrWindowsChecks','OcrPrivacyLibraryWindowsChecks','RecordingExperienceWindowsChecks','CaptureWorkflowChecks','VideoExportChecks')
 $allChecks = @(Get-ChildItem (Join-Path $projectRoot 'tests') -Filter *.csproj -Recurse | ForEach-Object { $_.BaseName } | Sort-Object -Unique)
 $deferredChecks = @($allChecks | Where-Object { $_ -notin ($selectedChecks + @('InstallerContractChecks')) })
 Write-Host 'UPDATE CANDIDATE: full regression has not been run.' -ForegroundColor Yellow
 Write-Host ('Deferred suites: ' + ($deferredChecks -join ', '))
-foreach ($check in $selectedChecks) {
-    if (-not (Test-Path "tests/$check/$check.csproj" -PathType Leaf)) { throw "Required hotfix test missing: $check" }
-    Write-Host "Running required check: $check"
-    dotnet run --project "tests/$check/$check.csproj" -c Release -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "$check failed." }
-}
+$suiteArgs = @(); foreach ($check in $selectedChecks) { $suiteArgs += @('--suite',$check) }
+python scripts/Run-Regression.py --output (Join-Path $artifactRoot 'candidate-tests') @suiteArgs
+if ($LASTEXITCODE -ne 0) { throw 'Candidate regression failures; see artifacts/candidate-tests/report.json and per-suite logs.' }
+@{Version=$version;Suites=$selectedChecks;InstallerContract=$true} | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $artifactRoot 'candidate-checkpoint.json') -Encoding UTF8
 dotnet publish src/Captovix/Captovix.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $payload
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 $recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
@@ -124,8 +126,10 @@ $releaseAssets = @(
 )
 $releaseAssets += (Join-Path $projectRoot 'scripts/README-PUBLISH.txt')
 Compress-Archive -Path $releaseAssets -DestinationPath $releaseZip -CompressionLevel Optimal
+python scripts/Verify-UpdateCandidate.py $releaseZip $version
+if ($LASTEXITCODE -ne 0) { throw 'Update package verification failed.' }
 # Full source archive supplied separately. Do not publish before desktop acceptance and outstanding regressions are reviewed.
 Get-ChildItem $artifactRoot -File | Where-Object Name -ne 'CoreSetup.exe' | ForEach-Object { Get-FileHash $_.FullName -Algorithm SHA256 } | Format-Table
-Write-Host 'Build complete. Windows desktop install/update/callout/recording validation is required before broad rollout.'
+Write-Host 'Build complete. Windows desktop data-safety and upgrade validation is required before broad rollout.'
 
-@("Version: $version",'Status: UPDATE CANDIDATE - full regression NOT run',('Required suites passed: InstallerContractChecks, '+($selectedChecks -join ', ')+', NSIS path harness, real package integration.'),('Deferred suites: '+($deferredChecks -join ', ')),'Known baseline Editor/Blur and Connector regressions require review. Physical Windows acceptance and upgrade tests required before public release. Packages may be unsigned.') | Set-Content (Join-Path $artifactRoot 'UPDATE-QA-STATUS.txt') -Encoding UTF8
+@("Version: $version",'Status: UPDATE CANDIDATE - full regression NOT run',('Required suites passed: InstallerContractChecks, '+($selectedChecks -join ', ')+', NSIS path harness, real package integration.'),('Deferred suites: '+($deferredChecks -join ', ')),'Full regression and desktop acceptance remain required. Physical Windows acceptance and upgrade tests required before public release. Packages may be unsigned.') | Set-Content (Join-Path $artifactRoot 'UPDATE-QA-STATUS.txt') -Encoding UTF8

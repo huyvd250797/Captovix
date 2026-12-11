@@ -63,9 +63,9 @@ public sealed partial class EditorSurface
     }
     private void SnapObjectMove(double dx,double dy,bool shift,bool enabled)
     {
-        var l=Layout!;var box=ObjectPrecision.Map(_dragBounds,l);double ox=l.A*dx+l.C*dy,oy=l.B*dx+l.D*dy;
+        _adaptiveSnapActive=enabled;var l=Layout!;var box=ObjectPrecision.Map(_dragBounds,l);double ox=l.A*dx+l.C*dy,oy=l.B*dx+l.D*dy;
         var targets=_snapOutputPeers;
-        var result=ObjectControl.Snap(box,new(0,0,l.Width,l.Height),targets,ox,oy,6/Zoom,shift,enabled,false);var delta=l.SourceDelta(result.X,result.Y);_guideX=result.GuideX;_guideY=result.GuideY;
+        var result=ObjectControl.Snap(box,new(0,0,l.Width,l.Height),targets,ox,oy,6/Zoom,shift,enabled,false);if(enabled&&AdaptiveGridVisible)result=AdaptiveEditorOperations.GridSnap(box,result,20,6/Zoom,shift,ox,oy);var delta=l.SourceDelta(result.X,result.Y);_guideX=result.GuideX;_guideY=result.GuideY;
         foreach(var original in _originals){var a=Session!.Document.Annotations.First(x=>x.Id==original.Id);ObjectControl.RestoreGeometry(a,original);a.Translate(delta.X,delta.Y);}
     }
 }

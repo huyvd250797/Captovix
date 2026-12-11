@@ -5,6 +5,7 @@ public sealed partial class EditorSurface
 {
     public bool SnapEnabled {get;set;}=true;
     private double? _guideX,_guideY;
+    private bool _adaptiveSnapActive;
     private AnnotationBox[] _snapPeers=[];
     private AnnotationBox[] _snapOutputPeers=[];
     private Vector _resizePointerOffset;
@@ -41,7 +42,7 @@ public sealed partial class EditorSurface
     {
         var l=Layout!;var matrix=EditorRenderer.LayoutMatrix(l);matrix.Invert();dc.PushTransform(new MatrixTransform(matrix));var pen=new Pen(Brushes.MediumVioletRed,1/Zoom){DashStyle=DashStyles.Dash};
         if(_guideX is {} x)dc.DrawLine(pen,new(x,0),new(x,l.Height));if(_guideY is {} y)dc.DrawLine(pen,new(0,y),new(l.Width,y));
-        if(_action==DragAction.Move&&SnapEnabled&&_selected.Count>0){
+        if(_action==DragAction.Move&&_adaptiveSnapActive&&_selected.Count>0){
             var box=ObjectPrecision.Map(SelectionBox(),l);
             var horizontal=_snapOutputPeers.Where(b=>b.Bottom>box.Y&&b.Y<box.Bottom&&(b.Right<=box.X||b.X>=box.Right)).OrderBy(b=>Math.Min(Math.Abs(box.X-b.Right),Math.Abs(b.X-box.Right))).FirstOrDefault();
             if(horizontal.Width>0){double from=horizontal.Right<=box.X?horizontal.Right:box.Right,to=horizontal.Right<=box.X?box.X:horizontal.X;Spacing(new(from,box.CenterY),new(to,box.CenterY));}

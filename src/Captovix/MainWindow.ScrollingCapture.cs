@@ -77,6 +77,7 @@ internal sealed class ScrollCaptureController : Window
             }catch(OperationCanceledException){}catch(Exception ex){App.Log(ex);_status.Text=ex.Message;}
             finally{_working=false;auto.IsEnabled=true;if(_cancellation.IsCancellationRequested||_closeRequested)Close();else if(!_closed)Show();}
         };
+        var sourceFolder=new Button{Content="Mở thư mục khung đã lưu"};panel.Children.Add(sourceFolder);sourceFolder.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_session.Folder){UseShellExecute=true});}catch(Exception ex){_status.Text=ex.Message;}};
         panel.Children.Add(_pause);_pause.Click+=(_,_)=>{if(!_automatic)return;_paused=!_paused;_pause.Content=_paused?"Tiếp tục":"Tạm dừng";};
         _auto.Tick+=async(_,_)=>{if(_automatic&&!_paused&&!_working)await TakeAsync(true);};
         var cancel=new Button{Content="Hủy · giữ khung nguồn"};panel.Children.Add(cancel);cancel.Click+=(_,_)=>Close();_take.Click+=async(_,_)=>await TakeAsync();_finish.Click+=(_,_)=>Finish();
@@ -119,7 +120,7 @@ internal sealed class ScrollCaptureController : Window
             }
         }catch(OperationCanceledException){_finishing=false;}
         catch(Exception ex){_automatic=false;_auto.Stop();App.Log(ex);message=ex.Message+" Khung đã ghi vẫn ở thư mục phiên.";}
-        finally{CaptureDiagnostics.Write($"frame auto={automatic} count={_session.Count} paused={_paused} {message}");if(candidate!=null&&File.Exists(candidate))try{File.Delete(candidate);}catch(Exception cleanup){App.Log(cleanup);}_working=false;if(_cancellation.IsCancellationRequested||_finishing||_closeRequested)Close();else if(!_closed){Show();_status.Text=$"{_session.Count} / 24 khung · "+message;_take.IsEnabled=true;_finish.IsEnabled=_session.Count>0;}}
+        finally{CaptureDiagnostics.Write($"frame auto={automatic} count={_session.Count} paused={_paused} {message}");if(candidate!=null&&File.Exists(candidate))try{File.Delete(candidate);}catch(Exception cleanup){App.Log(cleanup);}_working=false;if(_cancellation.IsCancellationRequested||_finishing||_closeRequested)Close();else if(!_closed){Show();_status.Text=$"{_session.Count} / {ScrollStitching.MaxFrames} khung · {_session.Width} × {_session.Height} px/khung · "+message;_take.IsEnabled=true;_finish.IsEnabled=_session.Count>0;}}
     }
 }
 internal sealed class ScrollPreviewWindow : Window

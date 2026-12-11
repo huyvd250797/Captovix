@@ -4,7 +4,8 @@ using System.Text;
 namespace Captovix;
 public record DisplayInfo(string Device, PixelRect Bounds, bool Primary, uint DpiX, uint DpiY,string Identity="")
 {
-    public string Label => $"{Device.Replace(@"\\.\", "")} · {Bounds.Width}×{Bounds.Height} · {DpiX * 100 / 96}%{(Primary ? " · Chính" : "")}";
+    public string Label {get{var name=Device.Replace(@"\\.\", "");if(name.StartsWith("DISPLAY",StringComparison.OrdinalIgnoreCase))name="Display "+name[7..];return $"{name} · {Bounds.Width} × {Bounds.Height} · {Math.Round(DpiX*100/96d)}%{(Primary?" · Chính":"")}";}}
+    public override string ToString()=>Label;
 }
 public record WindowInfo(nint Handle, string Title,uint ProcessId=0) { public override string ToString() => Title; }
 public static class Native

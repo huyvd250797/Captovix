@@ -35,6 +35,8 @@ internal sealed partial class OcrWindow:Window
     private Point? _start;
     private CancellationTokenSource? _job;
     private bool _closeRequested;
+    private PrivacyCandidate[] _privacyCandidates=[];
+    private OcrTextWord[] _recognizedWords=[];
     public OcrWindow(BitmapSource snapshot,bool assist=false,bool allowInPlace=true)
     {
         SetResourceReference(StyleProperty,typeof(Window));_snapshot=snapshot;_region=new(0,0,0,0);
@@ -63,7 +65,7 @@ internal sealed partial class OcrWindow:Window
         settings.Children.Add(new TextBlock{Text="Xử lý trên máy · kiểm tra lại dấu và số trước khi dùng.",TextWrapping=TextWrapping.Wrap,Margin=new(4,10,4,8)});
         var actions=new WrapPanel();actions.Children.Add(_all);actions.Children.Add(_run);actions.Children.Add(_cancel);settings.Children.Add(actions);settings.Children.Add(_status);
         Grid.SetRow(_result,1);side.Children.Add(_result);_result.TextChanged+=(_,_)=>{_copy.IsEnabled=_save.IsEnabled=_job==null&&!string.IsNullOrWhiteSpace(_result.Text);InvalidateAssist();};
-        var footer=new WrapPanel();footer.Children.Add(_copy);var close=new Button{Content="Đóng"};close.Click+=(_,_)=>Close();footer.Children.Add(close);Grid.SetRow(footer,2);side.Children.Add(footer);
+        var footer=new WrapPanel();footer.Children.Add(_copy);footer.Children.Add(_save);void Tool(string label,Action run){var button=new Button{Content=label};button.Click+=(_,_)=>{if(_job==null)run();};footer.Children.Add(button);}Tool("Gọn dòng",()=>_result.Text=System.Text.RegularExpressions.Regex.Replace(_result.Text,@"\n\s*\n","\n").Trim());Tool("Gộp dòng",()=>_result.Text=System.Text.RegularExpressions.Regex.Replace(_result.Text,@"\s+"," ").Trim());Tool("Bảng / TSV",()=>OcrTableReview.Show(this,_recognizedWords));Tool("Kiểm tra & che",()=>SmartPrivacy.Review(this,_snapshot,_privacyCandidates));var close=new Button{Content="Đóng"};close.Click+=(_,_)=>Close();footer.Children.Add(close);Grid.SetRow(footer,2);side.Children.Add(footer);
         _view.SizeChanged+=(_,_)=>DrawRegion();_all.Click+=(_,_)=>{InvalidateAssist();_region=new(0,0,_snapshot.PixelWidth,_snapshot.PixelHeight);DrawRegion();};
         _overlay.MouseLeftButtonDown+=(_,e)=>{if(_job!=null||_panning)return;InvalidateAssist();var p=ToPixel(e.GetPosition(_view));if(p==null)return;_start=p;_overlay.CaptureMouse();e.Handled=true;};
         _overlay.MouseMove+=(_,e)=>{if(_start is not {} start||_job!=null)return;var p=ToPixel(e.GetPosition(_view),true)!.Value;_region=OcrContract.Selection(start.X,start.Y,p.X,p.Y,_snapshot.PixelWidth,_snapshot.PixelHeight);DrawRegion();};
@@ -109,11 +111,11 @@ internal sealed partial class OcrWindow:Window
         if(_job!=null)return;
         try{OcrContract.Validate(_region.Width,_region.Height,OcrContract.Languages[_language.SelectedIndex],new[]{3,6,11}[_layout.SelectedIndex]);}catch(Exception ex){_status.Text=ex.Message;return;}
         InvalidateAssist();_recognizedRegion=_region;using var cancellation=new CancellationTokenSource();_job=cancellation;_cancel.IsEnabled=true;_run.IsEnabled=_all.IsEnabled=_language.IsEnabled=_layout.IsEnabled=_copy.IsEnabled=_save.IsEnabled=false;
-        _result.IsReadOnly=true;_result.Clear();_status.Text="Đang nhận dạng trên máy… Có thể hủy.";
+        _result.IsReadOnly=true;_result.Clear();_privacyCandidates=[];_recognizedWords=[];_status.Text="Đang nhận dạng trên máy… Có thể hủy.";
         try{
             var result=await OcrService.RecognizeAsync(_snapshot,_region,OcrContract.Languages[_language.SelectedIndex],new[]{3,6,11}[_layout.SelectedIndex],cancellation.Token);
             if(result.Error!=null){_status.Text=result.Error;return;}
-            _result.Text=result.Text;_status.Text=string.IsNullOrWhiteSpace(result.Text)?"Chưa tìm thấy chữ. Hãy chọn vùng rõ hơn.":"Đã nhận chữ. Có thể sửa rồi sao chép.";
+            _privacyCandidates=SmartPrivacy.Detect(result.Lines??[],_snapshot.PixelWidth,_snapshot.PixelHeight,_region.X,_region.Y);_recognizedWords=result.Words??[];_result.Text=result.Text;_status.Text=string.IsNullOrWhiteSpace(result.Text)?"Chưa tìm thấy chữ. Hãy chọn vùng rõ hơn.":"Đã nhận chữ. Có thể sửa rồi sao chép.";
         }catch(OperationCanceledException){_status.Text="Đã hủy nhận dạng. Ảnh không thay đổi.";}
         catch(Exception ex){App.Log(ex);_status.Text=ex.Message;}
         finally{_job=null;_result.IsReadOnly=false;_cancel.IsEnabled=false;_run.IsEnabled=_all.IsEnabled=_language.IsEnabled=_layout.IsEnabled=true;_copy.IsEnabled=_save.IsEnabled=!string.IsNullOrWhiteSpace(_result.Text);if(_closeRequested)Close();}

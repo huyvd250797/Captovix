@@ -19,11 +19,16 @@ public static class RecoveryFiles
         catch(OperationCanceledException)when(token.IsCancellationRequested){throw;}
         catch{throw new InvalidDataException("Không đọc được bản chính và bản lưu tốt gần nhất. "+prior.Message,prior);}
     }
+    // A reader holds a stable file handle while atomic replacement/trash can proceed.
+    // Do not share writes: readers must never observe an in-place partial write.
+    internal static FileStream OpenReadSnapshot(string path)=>new(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
     private static string Read(string path,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if(new FileInfo(path).Length>140_000_000)throw new InvalidDataException("Sidecar quá140MB.");
-        return token.CanBeCanceled?File.ReadAllTextAsync(path,token).GetAwaiter().GetResult():File.ReadAllText(path);
+        using var stream=OpenReadSnapshot(path);
+        if(stream.Length>140_000_000)throw new InvalidDataException("Sidecar quá140MB.");
+        using var reader=new StreamReader(stream);
+        return token.CanBeCanceled?reader.ReadToEndAsync(token).GetAwaiter().GetResult():reader.ReadToEnd();
     }
     public static void Backup<T>(string path,Func<string,T> validate)
     {

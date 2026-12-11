@@ -10,6 +10,7 @@ internal static class BrandShortcuts
 
     internal static bool RefreshPinned(string icon)
     {
+        if(App.IsTestProcess)return true;
         try{
             string? root=VelopackLocator.Current.RootAppDir;
             if(!Directory.Exists(PinnedDirectory))return true;
@@ -31,6 +32,7 @@ internal static class BrandShortcuts
     }
     internal static void Repair()
     {
+        if(App.IsTestProcess)return;
         try{
             string source=Path.Combine(AppContext.BaseDirectory,"Assets","Captovix-brand-v117.ico");if(!File.Exists(source))return;
             string folder=Path.Combine(App.DataRoot,"Brand");Directory.CreateDirectory(folder);string icon=Path.Combine(folder,"Captovix-brand-v117.ico");var bytes=File.ReadAllBytes(source);

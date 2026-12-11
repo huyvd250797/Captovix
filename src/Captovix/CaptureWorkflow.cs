@@ -35,6 +35,8 @@ public static class EditorShortcutRules
 }
 public sealed class CaptureWorkflowSettings
 {
+    public QuickCaptureOptions QuickCapture {get;set;}=new();
+    public List<SavedCaptureRegion> RegionHistory {get;set;}=[];
     public bool HybridUi {get;set;}=true;
     public bool RequireEnter {get;set;}
     public List<EditorShortcut> EditorHotkeys {get;set;}=[];
@@ -55,6 +57,8 @@ public static class CaptureWorkflowStore
     public const string FileName="capture-workflow.json";
     public static void Validate(CaptureWorkflowSettings value)
     {
+        if(value.QuickCapture==null)throw new InvalidDataException("Thiếu Quick Capture.");value.QuickCapture.Validate();
+        if(value.RegionHistory==null||value.RegionHistory.Count>20||value.RegionHistory.Any(r=>r==null||r.Bounds.Width<8||r.Bounds.Height<8||string.IsNullOrWhiteSpace(r.Topology)))throw new InvalidDataException("Lịch sử vùng chụp không hợp lệ.");
         if(value.PhotoStyle==null)throw new InvalidDataException("Thiếu cấu hình trình bày ảnh chụp.");value.PhotoStyle.Validate();
         if(value.SchemaVersion!=1)throw new InvalidDataException("Phiên bản cấu hình chụp chưa được hỗ trợ.");
         if(value.Hotkeys==null||value.Hotkeys.Count!=6||value.Hotkeys.Select(h=>h.Action).Distinct().Count()!=6||value.Hotkeys.Any(h=>!Enum.IsDefined(h.Action)))throw new InvalidDataException("Danh sách phím tắt không hợp lệ.");

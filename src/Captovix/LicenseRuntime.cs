@@ -31,7 +31,7 @@ internal static class LicenseRuntime
     public static string Status=>!Configured?"Chưa cấu hình dịch vụ bản quyền":ClockReversed?"Cần kiểm tra ngày giờ máy":_claims is {Status:"released"}?"Đã trả bản quyền máy này":_claims is {Status:"revoked",Kind:"perpetual"}?"Bản quyền đã thu hồi":_claims?.Kind=="trial"&&_claims.TrialUntil<=Now?"Đã hết thời gian dùng thử":Full?_claims?.Kind=="perpetual"?"Đã kích hoạt · Vĩnh viễn":$"Dùng thử · còn {Math.Max(1,(int)Math.Ceiling((_claims!.TrialUntil!.Value-Now).TotalDays))} ngày":_claims==null?"Chưa kích hoạt": "Cần xác minh bản quyền trực tuyến";
     public static void Initialize()
     {
-        if(_ready)return;_anchor=DateTimeOffset.UtcNow;_tick=Stopwatch.GetTimestamp();
+        if(_ready)return;if(App.IsTestProcess)return;_anchor=DateTimeOffset.UtcNow;_tick=Stopwatch.GetTimestamp();
         try{
             Directory.CreateDirectory(Folder);using var configStream=typeof(LicenseRuntime).Assembly.GetManifestResourceStream("Captovix.license-config.json")??throw new InvalidDataException("Thiếu cấu hình bản quyền trong bản build.");var config=JsonSerializer.Deserialize<LicenseConfiguration>(configStream,Protocol.Json)!;
             if(!Uri.TryCreate(config.ApiUrl,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||config.Issuer.Length is <1 or >100)throw new InvalidDataException("Dịch vụ bản quyền chưa được cấu hình. Chỉ chụp vùng được mở.");
@@ -60,6 +60,7 @@ internal static class LicenseRuntime
     {
         await Gate.WaitAsync();try{
             if(operation=="trial"&&(TrialUntil!=null||_claims?.Kind=="perpetual"))throw new InvalidOperationException(TrialHistoryMessage);
+            if(App.IsTestProcess)throw new InvalidOperationException("License network disabled in regression test process.");
             if(_config==null||_device==null)throw new InvalidOperationException("Chưa cấu hình máy chủ bản quyền hoặc định danh máy chưa sẵn sàng. Xem hướng dẫn quản trị.");
             using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)};
             var proof=Protocol.SignRequest(_device,operation,new(_deviceId,Environment.MachineName[..Math.Min(80,Environment.MachineName.Length)],key,recovery,operation is "refresh" or "release"?_claims?.ActivationId??"":""),DateTimeOffset.UtcNow);

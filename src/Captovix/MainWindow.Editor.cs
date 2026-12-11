@@ -26,7 +26,7 @@ public partial class MainWindow
         Surface.TextRequested+=BeginInlineText;
         Surface.VisualChanged+=PositionInlineText;
         Surface.CropFinished+=()=>{Surface.Tool=EditorTool.Crop;if(_actualPixels)Actual_Click(this,new RoutedEventArgs());else FitImage();};
-        InitializeViewport();InitializeMockup();
+        InitializeViewport();InitializeAdaptiveEditor();InitializeMockup();
         InitializeObjectControl();
         InitializeShapeStudio();
         InitializeAnnotationFeatures();
@@ -106,6 +106,9 @@ public partial class MainWindow
     private readonly System.Threading.SemaphoreSlim _imageLoadWorker=new(1);
     private System.Threading.CancellationTokenSource? _imageLoadCancellation;
     private long _imageLoadGeneration;
+    private Task? _imageReadWork;
+    private Task? _closingReadWork;
+    private Task DrainEditorReads()=>_closingReadWork??throw new InvalidOperationException("Editor has not completed its close sequence.");
     private async Task OpenImageAsync(MediaItem item)
     {
         using var measurement=PerformanceTimings.Measure("image.open");
@@ -114,7 +117,7 @@ public partial class MainWindow
         try{
         await _imageLoadWorker.WaitAsync(token);
         (BitmapSource bitmap,EditorSession session,string? warning) loaded;
-        try{loaded=await Task.Run(()=>{try{token.ThrowIfCancellationRequested();var image=MediaStore.LoadImage(item.FilePath);token.ThrowIfCancellationRequested();var editing=DocumentStore.Load(item,image,out var message,token);token.ThrowIfCancellationRequested();return(image,editing,message);}catch(OperationCanceledException){EditorRenderer.ReleaseImageCaches(clearSharedRaster:false);throw;}},token);}finally{_imageLoadWorker.Release();}
+        try{var work=Task.Run(()=>{try{token.ThrowIfCancellationRequested();var image=MediaStore.LoadImage(item.FilePath);token.ThrowIfCancellationRequested();var editing=DocumentStore.Load(item,image,out var message,token);token.ThrowIfCancellationRequested();return(image,editing,message);}catch(OperationCanceledException){EditorRenderer.ReleaseImageCaches(clearSharedRaster:false);throw;}},token);_imageReadWork=work;try{loaded=await work;}finally{if(ReferenceEquals(_imageReadWork,work))_imageReadWork=null;}}finally{_imageLoadWorker.Release();}
         if(token.IsCancellationRequested||generation!=_imageLoadGeneration||!ReferenceEquals(Selected,item))return;
         var (bitmap,session,warning)=loaded;
         _activeItem=item;_session=session;session.Changed+=Session_Changed;
@@ -127,10 +130,10 @@ public partial class MainWindow
     }
     private void SelectTool(EditorTool tool)
     {
-        if(Surface==null)return;FlushAutoProperties();EndInlineText(true);Surface.CancelInteraction();
+        if(Surface==null)return;FlushAutoProperties();EndInlineText(true);Surface.CancelInteraction();RememberAdaptiveTool(tool);
         if(Surface.Tool==EditorTool.Crop&&tool!=EditorTool.Crop)Surface.ClearCropDraft();
         if(tool is not (EditorTool.Select or EditorTool.Crop))Surface.SelectIds([]);
-        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;ApplyLatestSavedStyle(tool);if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
+        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;ApplyLatestSavedStyle(tool);RestoreAdaptiveTool(tool);if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
         foreach(var button in ToolBox.Children.OfType<Button>()){
             var selected=button.Tag?.ToString()==tool.ToString()||button.Tag?.ToString()=="PixelRectangle"&&Surface.IsPixelTool;button.SetResourceReference(Control.BackgroundProperty,selected?"Accent":"Surface");button.SetResourceReference(Control.ForegroundProperty,selected?"OnAccent":"Text");
         }
@@ -172,7 +175,7 @@ public partial class MainWindow
     }
     private static void SelectValue(ComboBox picker,double value){
         foreach(ComboBoxItem i in picker.Items)if(double.TryParse(i.Tag?.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var v)&&Math.Abs(v-value)<.01){picker.SelectedItem=i;return;}
-        var custom=new ComboBoxItem{Content=$"{value:0.#} px",Tag=value.ToString(CultureInfo.InvariantCulture)};picker.Items.Add(custom);picker.SelectedItem=custom;
+        var previous=picker.Items.OfType<ComboBoxItem>().FirstOrDefault(x=>Equals(x.Uid,"AdaptiveCustomValue"));if(previous!=null)picker.Items.Remove(previous);var custom=new ComboBoxItem{Uid="AdaptiveCustomValue",Content=$"{value:0.#} px",Tag=value.ToString(CultureInfo.InvariantCulture)};picker.Items.Add(custom);picker.SelectedItem=custom;
     }
     private static double PickedValue(ComboBox picker,double fallback)=>picker.SelectedItem is ComboBoxItem i&&double.TryParse(i.Tag?.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var v)?v:fallback;
     private void Color_Click(object sender,RoutedEventArgs e)
@@ -236,6 +239,7 @@ public partial class MainWindow
         var ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);var typing=Keyboard.FocusedElement is TextBoxBase;
         if(TryTextShortcut(e))return;
         if(ViewportKey(e,typing))return;
+        if(AdaptiveEditorKey(e,typing))return;
         if(Surface.IsMouseCaptured&&e.Key!=Key.Escape){
             if(ctrl&&e.Key==Key.Z){FlushAutoProperties();Surface.CancelInteraction();_session?.Undo();Surface.Refresh();SyncProperties();}
             e.Handled=true;return;

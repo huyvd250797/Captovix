@@ -7,16 +7,18 @@ namespace Captovix;
 public sealed class HistorySnapshot
 {
     public bool HasRecovery {get;}
+    internal string ActionLabel {get;set;}="Chỉnh sửa";
+    internal int ObjectCount {get;}
     readonly byte[] json;readonly string[] blobs;
     public long JsonBytes=>json.LongLength;
     public IReadOnlyList<string> Blobs=>blobs;
-    HistorySnapshot(byte[] bytes,string[] data,bool recovery){json=bytes;blobs=data;HasRecovery=recovery;}
+    HistorySnapshot(byte[] bytes,string[] data,bool recovery,int count){json=bytes;blobs=data;HasRecovery=recovery;ObjectCount=count;}
     public static HistorySnapshot Capture(EditorDocument source){
         var copy=source.Snapshot();var data=new List<string>();var map=new Dictionary<string,string>(ReferenceEqualityComparer.Instance);
         string? Intern(string? value){if(value==null||value.Length<512)return value;if(map.TryGetValue(value,out var token))return token;token="@captovix-history:"+data.Count;data.Add(value);map[value]=token;return token;}
         copy.PixelBasePng=Intern(copy.PixelBasePng);foreach(var a in copy.Annotations)a.PixelPng=Intern(a.PixelPng);foreach(var r in copy.Recoveries)r.Mask=Intern(r.Mask)!;
         using var output=new MemoryStream();using(var zip=new BrotliStream(output,CompressionLevel.Fastest,true)){var bytes=Encoding.UTF8.GetBytes(copy.Serialize());zip.Write(bytes);}
-        return new(output.ToArray(),data.ToArray(),source.Recoveries.Count>0||source.Annotations.Any(a=>a.Mockup!=null));
+        return new(output.ToArray(),data.ToArray(),source.Recoveries.Count>0||source.Annotations.Any(a=>a.Mockup!=null),source.Annotations.Count);
     }
     public EditorDocument Restore(){
         using var input=new MemoryStream(json,false);using var zip=new BrotliStream(input,CompressionMode.Decompress);using var reader=new StreamReader(zip,Encoding.UTF8);var copy=EditorDocument.Deserialize(reader.ReadToEnd());

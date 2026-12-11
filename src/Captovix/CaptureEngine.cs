@@ -112,11 +112,15 @@ public sealed class CaptureEngine : IDisposable
     }
     internal void DisableAudioSource(bool system)
     {
-        if(_recorder==null||!_mixedSources.TryGetValue(system,out var source)||_complete?.Task.IsCompleted!=false)return;
-        source.IsAudioCaptureEnabled=false;
-        var options=_recorder.GetDynamicOptionsBuilder();
-        options.SetUpdatedAudioSource(source);
-        options.Apply();
+        SetAudioSourceEnabled(system,false);
+    }
+    internal bool SetAudioSourceEnabled(bool system,bool enabled)
+    {
+        if(_recorder==null||!_mixedSources.TryGetValue(system,out var source)||_complete?.Task.IsCompleted!=false)return false;
+        var prior=source.IsAudioCaptureEnabled;
+        source.IsAudioCaptureEnabled=enabled;
+        try{var options=_recorder.GetDynamicOptionsBuilder();options.SetUpdatedAudioSource(source);options.Apply();return true;}
+        catch{source.IsAudioCaptureEnabled=prior;throw;}
     }
     public void Dispose(){_recorder?.Dispose();_recorder=null;IsPaused=false;}
 }

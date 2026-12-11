@@ -11,8 +11,10 @@ public sealed class MediaItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     private string _title="";
     private BitmapSource? _thumbnail;
+    private string _thumbnailStatus="Đang tải…";
+    [JsonIgnore] public string ThumbnailStatus {get=>_thumbnailStatus;set{_thumbnailStatus=value;PropertyChanged?.Invoke(this,new(nameof(ThumbnailStatus)));}}
     public string Id {get;set;}=Guid.NewGuid().ToString("N");
-    public string Title {get=>_title;set{_title=value;PropertyChanged?.Invoke(this,new(nameof(Title)));}}
+    public string Title {get=>_title;set{_title=value;PropertyChanged?.Invoke(this,new(nameof(Title)));PropertyChanged?.Invoke(this,new(nameof(LibraryTitle)));}}
     public string FilePath {get;set;}="";
     public DateTimeOffset Created {get;set;}=DateTimeOffset.Now;
     public bool IsVideo {get;set;}
@@ -22,8 +24,14 @@ public sealed class MediaItem : INotifyPropertyChanged
     public string[] Tags {get;set;}=[];
     public string Collection {get;set;}="";
     public bool Favorite {get;set;}
+    public bool Protected {get;set;}
+    public bool Pinned {get;set;}
+    public string Notes {get;set;}="";
+    public string[] ExtraCollections {get;set;}=[];
+    [JsonIgnore] public string PinGlyph=>Pinned?"◆":"◇";
+    [JsonIgnore] public string ProtectionGlyph=>Protected||Pinned?"⬡":"○";
     [JsonIgnore] public string FavoriteGlyph=>Favorite?"★":"☆";
-    public void RefreshLabels(){foreach(var p in new[]{nameof(Tags),nameof(Collection),nameof(Favorite),nameof(FavoriteGlyph)})PropertyChanged?.Invoke(this,new(p));}
+    public void RefreshLabels(){foreach(var p in new[]{nameof(Tags),nameof(Collection),nameof(Favorite),nameof(FavoriteGlyph),nameof(Pinned),nameof(PinGlyph),nameof(Protected),nameof(ProtectionGlyph),nameof(Notes),nameof(ExtraCollections),nameof(LibraryFlags)})PropertyChanged?.Invoke(this,new(p));}
     public int Width {get;set;}
     public int Height {get;set;}
     public string Source {get;set;}="";
@@ -39,6 +47,10 @@ public sealed class MediaItem : INotifyPropertyChanged
     [JsonIgnore] public string Year=>Created.ToLocalTime().ToString("yyyy");
     [JsonIgnore] public string Month=>Created.ToLocalTime().ToString("MM/yyyy");
     [JsonIgnore] public string Day=>Created.ToLocalTime().ToString("dd/MM/yyyy");
+    [JsonIgnore] public string LibraryDay {get{var d=Created.LocalDateTime.Date;return (d==DateTime.Today?"Hôm nay · ":d==DateTime.Today.AddDays(-1)?"Hôm qua · ":"")+d.ToString("dd/MM/yyyy");}}
+    [JsonIgnore] public string LibraryTitle=>Title.StartsWith("Ảnh "+Created.LocalDateTime.ToString("dd-MM"),StringComparison.Ordinal)?Created.LocalDateTime.ToString("HH:mm:ss"):Title;
+    [JsonIgnore] public string LibraryCaption=>IsVideo?$"Video · {TimeSpan.FromSeconds(Math.Max(0,Seconds)):g}":$"Ảnh · {Width}×{Height}";
+    [JsonIgnore] public string LibraryFlags=>string.Join("  ",new[]{Pinned?"◆":"",Favorite?"★":"",Protected?"⬡":""}.Where(v=>v.Length>0));
     [JsonIgnore] public string Badge => IsVideo ? "▶ VIDEO" : "▧ ẢNH";
     [JsonIgnore] public string CompactDetail=>$"{Created:HH:mm} · {(IsVideo?$"{Seconds:F0}s":$"{Width}×{Height}")}";
     [JsonIgnore] public string Detail => $"{Created:dd/MM HH:mm} · {(IsVideo?$"{Seconds:F0} giây":$"{Width}×{Height}")}";
@@ -72,14 +84,21 @@ public sealed partial class MediaStore
     public string SettingsPath => Path.Combine(App.DataRoot,"settings.json");
     public ObservableCollection<MediaItem> Items {get;}=[];
     public string? StartupWarning {get;private set;}
+    public bool DestructiveChangesAllowed {get;private set;}=true;
+    internal void SuspendDestructiveChanges()=>DestructiveChangesAllowed=false;
     public MediaStore()
     {
         // Migrate only lightweight metadata. Existing media remain at their original paths.
-        try{DataMigration.ImportLegacy(App.DataRoot,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HuyVo","CaptureFoundation"));}
+        try{if(!App.IsTestProcess)DataMigration.ImportLegacy(App.DataRoot,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HuyVo","CaptureFoundation"));}
         catch(Exception ex){App.Log(ex);StartupWarning="Chưa nhập được lịch sử V0.1. Thư mục dữ liệu cũ vẫn giữ nguyên.\n"+ex.Message;}
         try{Root=MediaLocation.Load(App.DataRoot);Directory.CreateDirectory(Root);}catch(Exception ex){_locationError="Không truy cập được thư mục media. Hãy chọn lại thư mục lưu. "+ex.Message;StartupWarning=_locationError;App.Log(ex);}
-        if(File.Exists(Metadata))try {foreach(var i in JsonSerializer.Deserialize<List<MediaItem>>(File.ReadAllText(Metadata))??[])Items.Add(i);}catch(Exception e){App.Log(e);File.Copy(Metadata,Metadata+".corrupt-"+DateTime.Now.ToString("yyyyMMddHHmmss"),true);}
-        try{RetentionBatch.Recover(this);}catch(Exception error){App.Log(error);StartupWarning="Chưa khôi phục xong phiên tự dọn thư viện: "+error.Message;}
+        try{
+            var loaded=LibraryMetadataRecovery.Load(Metadata,out bool recovered,out bool degraded);foreach(var i in loaded)Items.Add(i);
+            if(recovered)StartupWarning="Đã phục hồi metadata từ bản lưu hợp lệ. Kiểm tra thư viện trước khi xóa nội dung.";
+            if(degraded||File.Exists(Metadata+".review-required")){DestructiveChangesAllowed=false;StartupWarning="Metadata mới nhất không còn đáng tin cậy. Đang quét phục hồi media; tạm khóa ghi/xóa/tự dọn. Giữ các bản metadata lỗi để phục hồi thủ công.";AtomicWrite(Metadata+".review-required","Review recovered library before enabling deletion.");}
+        }catch(Exception ex){DestructiveChangesAllowed=false;StartupWarning="Không đọc được metadata; tạm khóa xóa/tự dọn. "+ex.Message;App.Log(ex);}
+        try{if(DestructiveChangesAllowed)RecoverTrash();}catch(Exception ex){DestructiveChangesAllowed=false;StartupWarning="Còn giao dịch xóa cần khôi phục: "+ex.Message;App.Log(ex);}
+        try{if(DestructiveChangesAllowed)RetentionBatch.Recover(this);}catch(Exception error){DestructiveChangesAllowed=false;App.Log(error);StartupWarning="Chưa khôi phục xong phiên tự dọn thư viện: "+error.Message;}
         // Recover media committed before a crash between file completion and metadata commit.
         try{
         var knownPaths=Items.Select(i=>i.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -93,13 +112,14 @@ public sealed partial class MediaStore
     {
         var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;
         if(decodeWidth>0)bitmap.DecodePixelWidth=decodeWidth;
-        using var s=File.OpenRead(path);bitmap.StreamSource=s;bitmap.EndInit();bitmap.Freeze();return bitmap;
+        using var s=RecoveryFiles.OpenReadSnapshot(path);bitmap.StreamSource=s;bitmap.EndInit();bitmap.Freeze();return bitmap;
     }
     public void TryThumbnail(MediaItem i)=>RequestThumbnail(i);
-    public string NewPath(bool video) {if(_locationError!=null)throw new IOException(_locationError);Directory.CreateDirectory(Root);return Path.Combine(Root,$"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}{(video?".mp4":".png")}");}
-    public void Add(MediaItem item){TryThumbnail(item);Items.Insert(0,item);Save();}
+    public string NewPath(bool video) {if(!DestructiveChangesAllowed)throw new IOException("Thư viện cần phục hồi metadata trước khi ghi nội dung mới.");if(_locationError!=null)throw new IOException(_locationError);Directory.CreateDirectory(Root);return Path.Combine(Root,$"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}{(video?".mp4":".png")}");}
+    public void Add(MediaItem item){if(!DestructiveChangesAllowed)throw new IOException("Thư viện cần phục hồi metadata.");TryThumbnail(item);Items.Insert(0,item);try{Save();}catch{Items.Remove(item);throw;}}
     public void CommitRecording(string pending,MediaItem item)
     {
+        if(!DestructiveChangesAllowed)throw new IOException("Thư viện cần phục hồi metadata.");
         var moves=new List<(string Pending,string Final)>();
         try{
             foreach(bool system in new[]{false,true}){
@@ -127,8 +147,26 @@ public sealed partial class MediaStore
         }
         TryThumbnail(item);
     }
-    public void Save()=>AtomicWrite(Metadata,JsonSerializer.Serialize(Items,Json));
+    private void RecoverTrash(){
+        foreach(var tx in MediaTrash.PendingTransactions(App.DataRoot)){
+            var items=JsonSerializer.Deserialize<MediaItem[]>(tx.Receipt.Metadata)??throw new InvalidDataException("Invalid trash metadata.");
+            MediaTrash.RollbackFiles(tx.Receipt,tx.Operation);
+            if(tx.Operation=="delete"){foreach(var item in items)if(!Items.Any(i=>i.Id==item.Id))Items.Add(item);}
+            else if(tx.Operation=="restore"){foreach(var item in Items.Where(i=>items.Any(old=>old.Id==i.Id)).ToArray())Items.Remove(item);}
+            else throw new InvalidDataException("Invalid trash operation.");
+            Save();MediaTrash.FinishRollback(tx.Receipt);
+        }
+    }
+    public void Save(){
+        if(!DestructiveChangesAllowed)throw new IOException("Thư viện đang cần kiểm tra phục hồi metadata; chưa ghi thay đổi.");
+        var content=JsonSerializer.Serialize(Items,Json);LibraryMetadataRecovery.Parse(content);
+        if(File.Exists(Metadata))LibraryMetadataRecovery.Rotate(Metadata);
+        AtomicWrite(Metadata+".backup-stale","A newer metadata commit may exist.");
+        AtomicWrite(Metadata,content);
+        // Keep a mirror of the latest successful commit, including deletions.
+        try{AtomicWrite(Metadata+".bak.1",content);File.Delete(Metadata+".backup-stale");}catch(Exception ex){App.Log(ex);}
+    }
     public AppSettings LoadSettings(){try{return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath))??new();}catch{return new();}}
     public void SaveSettings(AppSettings s)=>AtomicWrite(SettingsPath,JsonSerializer.Serialize(s,Json));
-    public static void AtomicWrite(string path,string content){Directory.CreateDirectory(Path.GetDirectoryName(path)!);var temp=path+".tmp";File.WriteAllText(temp,content);File.Move(temp,path,true);}
+    public static void AtomicWrite(string path,string content){Directory.CreateDirectory(Path.GetDirectoryName(path)!);var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";try{using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){var bytes=System.Text.Encoding.UTF8.GetBytes(content);fs.Write(bytes);fs.Flush(true);}File.Move(temp,path,true);}finally{if(File.Exists(temp))File.Delete(temp);}}
 }

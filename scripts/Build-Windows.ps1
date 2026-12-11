@@ -30,12 +30,11 @@ foreach ($folder in @($payload,$releases)) {
 # Supply the previous release's nupkg files to enable delta generation. Never
 # put unreleased/test packages in this directory.
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
-dotnet run --project tests/InstallerContractChecks/InstallerContractChecks.csproj -c Release -- $projectRoot
-if ($LASTEXITCODE -ne 0) { throw 'Installer argument regression checks failed.' }
-foreach ($check in (Get-ChildItem (Join-Path $projectRoot 'tests') -Filter *.csproj -Recurse | Where-Object { $_.Directory.Name -ne 'InstallerContractChecks' } | Sort-Object FullName | ForEach-Object { $_.BaseName })) {
-    dotnet run --project "tests/$check/$check.csproj" -c Release -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "$check failed." }
-}
+# Fail fast on shared WPF compiler errors before running dependent suites.
+python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'regression/compile-preflight')
+if ($LASTEXITCODE -ne 0) { throw 'Compile preflight failed; see artifacts/regression/compile-preflight. Regression not started.' }
+python scripts/Run-Regression.py --output (Join-Path $artifactRoot 'regression')
+if ($LASTEXITCODE -ne 0) { throw 'Regression failures; see artifacts/regression/report.json and per-suite logs.' }
 dotnet publish src/Captovix/Captovix.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $payload
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 $recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
@@ -116,6 +115,8 @@ $releaseAssets = @(
 )
 $releaseAssets += (Join-Path $projectRoot 'scripts/README-PUBLISH.txt')
 Compress-Archive -Path $releaseAssets -DestinationPath $releaseZip -CompressionLevel Optimal
+python scripts/Verify-UpdateCandidate.py $releaseZip $version
+if ($LASTEXITCODE -ne 0) { throw 'Update package verification failed.' }
 python scripts/Package-Source.py
 if ($LASTEXITCODE -ne 0) { throw 'Source packaging refused or failed.' }
 Get-ChildItem $artifactRoot -File | Where-Object Name -ne 'CoreSetup.exe' | ForEach-Object { Get-FileHash $_.FullName -Algorithm SHA256 } | Format-Table

@@ -8,8 +8,8 @@ namespace Captovix;
 public static class StartupRegistration
 {
     private const string KeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run",ValueName="HuyVo.Captovix";
-    public static string? Read(){using var key=Registry.CurrentUser.OpenSubKey(KeyPath);return key?.GetValue(ValueName) as string;}
-    public static void Write(string? value){using var key=Registry.CurrentUser.CreateSubKey(KeyPath);if(value==null)key.DeleteValue(ValueName,false);else key.SetValue(ValueName,value,RegistryValueKind.String);}
+    public static string? Read(){if(App.IsTestProcess)return null;using var key=Registry.CurrentUser.OpenSubKey(KeyPath);return key?.GetValue(ValueName) as string;}
+    public static void Write(string? value){if(App.IsTestProcess)return;using var key=Registry.CurrentUser.CreateSubKey(KeyPath);if(value==null)key.DeleteValue(ValueName,false);else key.SetValue(ValueName,value,RegistryValueKind.String);}
     public static void RemoveOwned(){try{if(Read()?.EndsWith(" --captovix-autostart",StringComparison.Ordinal)==true)Write(null);}catch(Exception e){App.Log(e);}}
 }
 public sealed class CaptureTray : IDisposable

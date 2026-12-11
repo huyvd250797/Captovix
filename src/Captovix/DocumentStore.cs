@@ -13,7 +13,7 @@ public static class DocumentStore
     {
         warning=null;
         token.ThrowIfCancellationRequested();
-        using var stream=File.OpenRead(item.FilePath);
+        using var stream=RecoveryFiles.OpenReadSnapshot(item.FilePath);
         var hash=Convert.ToHexString(token.CanBeCanceled?HashSource(stream,token):SHA256.HashData(stream));
         token.ThrowIfCancellationRequested();
         var path=EditPath(item.Id);
@@ -61,11 +61,28 @@ public static class DocumentStore
         }
         try{RecoveryFiles.Backup(editPath,text=>{var d=EditorDocument.Deserialize(text);d.Validate(original.PixelWidth,original.PixelHeight,doc.SourceHash);return d;});}catch(Exception ex){App.Log(ex);}
         string json=doc.Serialize();if(Encoding.UTF8.GetByteCount(json)>140_000_000)throw new InvalidDataException("Tài liệu vượt140MB. Tách dự án hoặc xuất ảnh PNG; bản đang chỉnh vẫn giữ trong Editor.");
+        // Invalidate derived OCR text before publishing a changed document.
+        try{LibraryOcrIndex.Invalidate(item.Id);}catch{ /* Cache is independently revision-checked. */ }
         MediaStore.AtomicWrite(editPath,json);session.MarkSaved();
         try{
             var thumb=EditorRenderer.Render(original,doc,240);var path=ThumbnailPath(item.Id);Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp=path+".tmp";var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(thumb));using(var f=File.Create(temp))encoder.Save(f);File.Move(temp,path,true);
         }catch(Exception ex){App.Log(ex);}
     }
-    public static void Delete(MediaItem item){if(HybridCapture.MetadataPath(App.DataRoot,item.Id) is {} hybrid)File.Delete(hybrid);File.Delete(EditPath(item.Id));File.Delete(ThumbnailPath(item.Id));}
+    // Optional sidecars (including their parent directories) may never have been created.
+    // Treat an already-absent file/directory as success; propagate access and I/O errors.
+    private static void DeleteOptional(string path)
+    {
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException) { }
+    }
+    public static void Delete(MediaItem item)
+    {lock(SaveGate)DeleteCore(item);}
+    private static void DeleteCore(MediaItem item)
+    {
+        try{LibraryOcrIndex.Invalidate(item.Id);}catch{}
+        if(HybridCapture.MetadataPath(App.DataRoot,item.Id) is {} hybrid)DeleteOptional(hybrid);
+        DeleteOptional(EditPath(item.Id));
+        DeleteOptional(ThumbnailPath(item.Id));
+    }
 }

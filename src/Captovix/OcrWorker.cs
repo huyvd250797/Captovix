@@ -33,7 +33,8 @@ internal static class OcrWorker
             using var engine=new TesseractEngine(data,language,EngineMode.LstmOnly);
             using var page=engine.Process(image,(PageSegMode)mode);
             var lines=new List<OcrTextLine>();using(var iterator=page.GetIterator()){iterator.Begin();do{if(lines.Count>=500)break;if(iterator.TryGetBoundingBox(PageIteratorLevel.TextLine,out var box)){string text=OcrContract.Normalize(iterator.GetText(PageIteratorLevel.TextLine)??"");if(text.Length>0)lines.Add(new(new(box.X1,box.Y1,box.Width,box.Height),text,Math.Clamp(iterator.GetConfidence(PageIteratorLevel.TextLine)/100f,0,1)));}}while(iterator.Next(PageIteratorLevel.TextLine));}
-            var result=new OcrResult(OcrContract.Normalize(page.GetText()),Math.Clamp(page.GetMeanConfidence(),0,1),Lines:lines.ToArray());
+            var words=new List<OcrTextWord>();using(var iterator=page.GetIterator()){iterator.Begin();do{if(words.Count>=5000)break;if(iterator.TryGetBoundingBox(PageIteratorLevel.Word,out var box)){string text=OcrContract.Normalize(iterator.GetText(PageIteratorLevel.Word)??"");if(text.Length>0)words.Add(new(new(box.X1,box.Y1,box.Width,box.Height),text));}}while(iterator.Next(PageIteratorLevel.Word));}
+            var result=new OcrResult(OcrContract.Normalize(page.GetText()),Math.Clamp(page.GetMeanConfidence(),0,1),Lines:lines.ToArray(),Words:words.ToArray());
             File.WriteAllText(output,JsonSerializer.Serialize(result));return 0;
         }catch(Exception ex){
             try{File.WriteAllText(output,JsonSerializer.Serialize(new OcrResult(Error:"Chưa nhận dạng được chữ. Kiểm tra bộ nhận dạng và Visual C++ Runtime, hoặc cài lại Captovix. Chi tiết: "+ex.Message)));}catch{}

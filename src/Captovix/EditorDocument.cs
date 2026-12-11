@@ -234,6 +234,8 @@ public sealed class EditorSession
     public bool Dirty {get;private set;}
     public long Revision {get;private set;}
     public object HistoryStats=>new{Undo=_undo.Count,Redo=_redo.Count,Bytes=HistorySnapshot.RetainedBytes(_undo.Concat(_redo)),BudgetChars=_historyCharBudget};
+    public int HistoryPosition=>_undo.Count;
+    public IReadOnlyList<string> HistoryLabels=>new[]{"Mốc đầu còn lưu"}.Concat(_undo.Select(x=>x.ActionLabel)).Concat(_redo.AsEnumerable().Reverse().Select(x=>x.ActionLabel)).ToArray();
     public bool CanUndo=>_undo.Count>0;
     public bool CanRedo=>_redo.Count>0;
     public bool InTransaction=>_before!=null;
@@ -255,12 +257,22 @@ public sealed class EditorSession
         if(_before==null)return;ConnectorStudio.Resolve(Document);var before=_before;
         if(before.Same(HistorySnapshot.Capture(Document))){_before=null;return;}
         try{BeforeCommitSnapshot?.Invoke(before,Document);BeforeCommit?.Invoke(before.ExpandJson(),Document);}catch{Document=before.Restore();_before=null;throw;}_before=null;
-        _redo.Clear();_undo.Add(before);TrimHistory(_undo,_redo);Dirty=true;Revision++;Changed?.Invoke();
+        before.ActionLabel=Document.Annotations.Count>before.ObjectCount?$"Thêm {Document.Annotations.Count-before.ObjectCount} đối tượng":Document.Annotations.Count<before.ObjectCount?$"Xóa {before.ObjectCount-Document.Annotations.Count} đối tượng":"Chỉnh sửa / bố cục ảnh";_redo.Clear();_undo.Add(before);TrimHistory(_undo,_redo);Dirty=true;Revision++;Changed?.Invoke();
     }
     public void Cancel(){if(_before==null)return;Document=_before.Restore();_before=null;}
     public void Change(Action<EditorDocument> change){Begin();try{change(Document);Commit();}catch{Cancel();throw;}}
-    public void Undo(){CheckAuthorization();Commit();if(!CanUndo)return;var next=_undo[^1].Restore();_redo.Add(HistorySnapshot.Capture(Document));_undo.RemoveAt(_undo.Count-1);Document=next;TrimHistory(_redo,_undo);Dirty=true;Revision++;Changed?.Invoke();}
-    public void Redo(){CheckAuthorization();Commit();if(!CanRedo)return;var next=_redo[^1].Restore();_undo.Add(HistorySnapshot.Capture(Document));_redo.RemoveAt(_redo.Count-1);Document=next;TrimHistory(_undo,_redo);Dirty=true;Revision++;Changed?.Invoke();}
+    public void Undo(){CheckAuthorization();Commit();if(!CanUndo)return;var next=_undo[^1].Restore();var current=HistorySnapshot.Capture(Document);current.ActionLabel=_undo[^1].ActionLabel;_redo.Add(current);_undo.RemoveAt(_undo.Count-1);Document=next;TrimHistory(_redo,_undo);Dirty=true;Revision++;Changed?.Invoke();}
+    public void Redo(){CheckAuthorization();Commit();if(!CanRedo)return;var next=_redo[^1].Restore();var current=HistorySnapshot.Capture(Document);current.ActionLabel=_redo[^1].ActionLabel;_undo.Add(current);_redo.RemoveAt(_redo.Count-1);Document=next;TrimHistory(_undo,_redo);Dirty=true;Revision++;Changed?.Invoke();}
+    public void JumpHistory(int position)
+    {
+        CheckAuthorization();Commit();int delta=position-HistoryPosition;if(position<0||position>=HistoryLabels.Count)throw new ArgumentOutOfRangeException(nameof(position));
+        if(delta==0)return;
+        if(delta<0){int last=_undo.Count-1;var next=_undo[position].Restore();var current=HistorySnapshot.Capture(Document);current.ActionLabel=_undo[last].ActionLabel;_redo.Add(current);
+            for(int i=last;i>position;i--){var state=_undo[i];state.ActionLabel=_undo[i-1].ActionLabel;_redo.Add(state);} _undo.RemoveRange(position,_undo.Count-position);Document=next;TrimHistory(_redo,_undo);
+        }else{int last=_redo.Count-1,index=_redo.Count-delta;var next=_redo[index].Restore();var current=HistorySnapshot.Capture(Document);current.ActionLabel=_redo[last].ActionLabel;_undo.Add(current);
+            for(int i=last;i>index;i--){var state=_redo[i];state.ActionLabel=_redo[i-1].ActionLabel;_undo.Add(state);} _redo.RemoveRange(index,_redo.Count-index);Document=next;TrimHistory(_undo,_redo);}
+        Dirty=true;Revision++;Changed?.Invoke();
+    }
     public void RequireSave(){Dirty=true;Revision++;}
     public void MarkSaved()=>Dirty=false;
     public bool MarkSaved(long revision){if(Revision!=revision)return false;Dirty=false;return true;}

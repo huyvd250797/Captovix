@@ -14,8 +14,8 @@
     <AssemblyName>Captovix</AssemblyName>
     <Product>Captovix</Product>
     <ApplicationIcon>Assets/Captovix-brand-v117.ico</ApplicationIcon>
-    <Version>1.70.0</Version>
-    <ReleaseTitle>Smart Callout Pointer &amp; Recording UX</ReleaseTitle>
+    <Version>1.77.0</Version>
+    <ReleaseTitle>Recording Experience</ReleaseTitle>
     <StartupObject>Captovix.Program</StartupObject>
     
     <PublishTrimmed>false</PublishTrimmed>

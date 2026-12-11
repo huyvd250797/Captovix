@@ -1,0 +1,17 @@
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+using System.IO;
+namespace Captovix;
+public static class OcrTable
+{
+    // Heuristic for aligned, regular tables. Large horizontal gaps mark columns;
+    // users must review/edit TSV for merged cells or omitted cells.
+    public static string SafeCell(string cell)=>cell.TrimStart() is {Length:>0} value&&"=+-@".Contains(value[0])?"'"+cell:cell;
+    public static string SafeTsv(string value)=>string.Join("\n",value.Replace("\r\n","\n").Split('\n').Select(row=>string.Join("\t",row.Split('\t').Select(SafeCell))));
+    public static string ToTsv(IEnumerable<OcrTextWord> input){var words=input.Where(w=>!w.Bounds.IsEmpty&&!string.IsNullOrWhiteSpace(w.Text)).ToArray();if(words.Length==0)return "";double median=words.Select(w=>(double)w.Bounds.Height).OrderBy(x=>x).ElementAt(words.Length/2);var rows=new List<List<OcrTextWord>>();foreach(var word in words.OrderBy(w=>w.Bounds.Y+w.Bounds.Height/2.0)){double cy=word.Bounds.Y+word.Bounds.Height/2.0;var row=rows.LastOrDefault();if(row==null||Math.Abs(cy-row.Average(w=>w.Bounds.Y+w.Bounds.Height/2.0))>Math.Max(3,median*.55)){row=[];rows.Add(row);}row.Add(word);}return string.Join("\n",rows.Select(row=>{var sorted=row.OrderBy(w=>w.Bounds.X).ToArray();var result=new System.Text.StringBuilder();int right=0;for(int i=0;i<sorted.Length;i++){var w=sorted[i];if(i>0)result.Append(w.Bounds.X-right>Math.Max(10,median*1.2)?'\t':' ');result.Append(w.Text.Replace('\t',' ').Replace('\r',' ').Replace('\n',' '));right=Math.Max(right,w.Bounds.Right);}return result.ToString();}));}
+}
+internal static class OcrTableReview
+{
+    internal static void Show(Window owner,OcrTextWord[] words){if(words.Length==0){AppDialog.Show(owner,"Hãy nhận dạng vùng bảng trước.","OCR bảng");return;}var w=new Window{Owner=owner,Title="OCR bảng · Kiểm tra TSV",Width=820,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner};w.SetResourceReference(FrameworkElement.StyleProperty,typeof(Window));var root=new DockPanel{Margin=new Thickness(14)};w.Content=root;var note=new TextBlock{Text="Nhận dạng bảng đơn giản theo khoảng cách chữ. Hãy kiểm tra hàng/cột, chỉnh lại ô trống hoặc ô gộp. Các cột ngăn bằng Tab.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(note,Dock.Top);root.Children.Add(note);var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(buttons,Dock.Bottom);root.Children.Add(buttons);var text=new TextBox{Text=OcrTable.ToTsv(words),AcceptsReturn=true,AcceptsTab=true,FontFamily=new System.Windows.Media.FontFamily("Consolas"),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};root.Children.Add(text);var copy=new Button{Content="Copy TSV / Excel"};copy.Click+=(_,_)=>{try{Clipboard.SetText(OcrTable.SafeTsv(text.Text));}catch{AppDialog.Show(w,"Clipboard đang bận.","OCR bảng");}};buttons.Children.Add(copy);var save=new Button{Content="Lưu CSV…"};save.Click+=(_,_)=>{try{var d=new SaveFileDialog{Filter="CSV|*.csv",FileName="Captovix-table.csv"};if(d.ShowDialog(w)==true)File.WriteAllText(d.FileName,string.Join("\r\n",text.Text.Replace("\r\n","\n").Split('\n').Select(row=>string.Join(",",row.Split('\t').Select(cell=>"\""+OcrTable.SafeCell(cell).Replace("\"","\"\"")+"\"")))),new System.Text.UTF8Encoding(true));}catch{AppDialog.Show(w,"Chưa lưu được CSV.","OCR bảng");}};buttons.Children.Add(save);w.ShowDialog();}
+}

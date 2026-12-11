@@ -1,7 +1,8 @@
 using System.Text;
 namespace Captovix;
 public sealed record OcrTextLine(PixelRect Bounds,string Text,float Confidence=1);
-public sealed record OcrResult(string Text="",float Confidence=0,string? Error=null,OcrTextLine[]? Lines=null);
+public sealed record OcrTextWord(PixelRect Bounds,string Text);
+public sealed record OcrResult(string Text="",float Confidence=0,string? Error=null,OcrTextLine[]? Lines=null,OcrTextWord[]? Words=null);
 public static class OcrContract
 {
     public const long MaxPixels=20_000_000;

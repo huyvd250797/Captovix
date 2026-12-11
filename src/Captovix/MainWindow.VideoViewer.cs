@@ -26,7 +26,7 @@ public partial class MainWindow
     }
     private FrameworkElement CreateFullscreenControls(Window window){
         var body=new StackPanel();var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};body.Children.Add(buttons);
-        void Add(string icon,string label,RoutedEventHandler action){var button=new Button{Content=AppIcons.Content(icon,"",20),ToolTip=label,Width=46,Height=40,Margin=new(4),Padding=new(8),Foreground=Brushes.White,Background=new SolidColorBrush(Color.FromRgb(43,46,54)),BorderBrush=new SolidColorBrush(Color.FromRgb(78,82,94))};System.Windows.Automation.AutomationProperties.SetName(button,label);button.Click+=action;buttons.Children.Add(button);}
+        void Add(string icon,string label,RoutedEventHandler action){var button=new Button{Content=AppIcons.Content(icon,"",20),ToolTip=label,Width=46,Height=40,Margin=new(4),Padding=new(8),Foreground=Brushes.White,Background=new SolidColorBrush(Color.FromRgb(43,46,54)),BorderBrush=new SolidColorBrush(Color.FromRgb(78,82,94))};System.Windows.Automation.AutomationProperties.SetName(button,label);if(icon is "VideoBack10" or "VideoForward10")ProfessionalControls.IconOnly(button,true);button.Click+=action;buttons.Children.Add(button);}
         Add("VideoBack10","Lùi 10 giây",VideoBack10_Click);Add("RecordingPlay","Phát",ToggleVideoPlayback_Click);_fullscreenPlay=(Button)buttons.Children[1];Add("VideoForward10","Tiến 10 giây",VideoForward10_Click);Add("FullscreenExit","Thoát toàn màn hình",(_,_)=>window.Close());
         _fullscreenSeek=new Slider{Minimum=0,IsMoveToPointEnabled=true,Margin=new(12,6,12,6),Style=(Style)FindResource("PercentageSlider")};
         _fullscreenSeek.ValueChanged+=(_,_)=>{if(!_syncVideoSeek)SeekVideoProject(TimeSpan.FromSeconds(_fullscreenSeek.Value));};body.Children.Add(_fullscreenSeek);
@@ -35,7 +35,7 @@ public partial class MainWindow
         SyncFullscreenControls();return border;
     }
     private void InitializeVideoButtons(){
-        VideoBackButton.Content=AppIcons.Content("VideoBack10","",20);VideoForwardButton.Content=AppIcons.Content("VideoForward10","",20);
+        VideoBackButton.Content=AppIcons.Content("VideoBack10","",20);VideoForwardButton.Content=AppIcons.Content("VideoForward10","",20);ProfessionalControls.IconOnly(VideoBackButton);ProfessionalControls.IconOnly(VideoForwardButton);
         foreach(var button in new[]{VideoViewerExportButton,VideoExportButton}){button.Content=AppIcons.Content("Export","Xuất MP4",18);button.Style=(Style)FindResource("Primary");button.MinHeight=40;button.Padding=new(16,8,16,8);}
     }
     private void SyncFullscreenControls(){if(_timeline is not {} timeline)return;bool old=_syncVideoSeek;_syncVideoSeek=true;try{if(_fullscreenSeek is {} slider){slider.Maximum=timeline.Project.Duration.TotalSeconds;slider.Value=timeline.Project.Position.TotalSeconds;}if(_fullscreenTime!=null)_fullscreenTime.Text=VideoTimecode.Format(timeline.Project.Position)+" / "+VideoTimecode.Format(timeline.Project.Duration);if(_fullscreenPlay!=null){_fullscreenPlay.Content=AppIcons.Content(_playing?"RecordingPause":"RecordingPlay","",20);_fullscreenPlay.ToolTip=_playing?"Tạm dừng":"Phát";System.Windows.Automation.AutomationProperties.SetName(_fullscreenPlay,_playing?"Tạm dừng":"Phát");}}finally{_syncVideoSeek=old;}}

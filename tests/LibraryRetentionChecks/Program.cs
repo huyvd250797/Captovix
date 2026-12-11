@@ -50,5 +50,7 @@ try{
     string recycled=Path.Combine(App.DataRoot,"simulated-recycle");Directory.Move(batch.Folder,recycled);
     RetentionBatch.Recover(store);Check(store.Items.Count==0,"Recovery completes metadata after successful recycle");
     Check(File.ReadAllText(Path.Combine(recycled,"0-original.png"))=="pixel bytes","Recycle transaction does not alter bytes");
+    string manual=Path.Combine(App.DataRoot,"manual.png");File.WriteAllText(manual,"manual bytes");var tr=MediaTrash.Stage(App.DataRoot,"[]",[manual]);Check(MediaTrash.PendingTransactions(App.DataRoot).Single().Operation=="delete","Manual deletion has durable pending journal");MediaTrash.RollbackFiles(tr,"delete");MediaTrash.FinishRollback(tr);Check(File.ReadAllText(manual)=="manual bytes","Interrupted manual delete preserves bytes");
+    tr=MediaTrash.Move(App.DataRoot,"[]",[manual]);MediaTrash.StageRestore(tr);Check(MediaTrash.PendingTransactions(App.DataRoot).Single().Operation=="restore","Restore has durable pending journal");MediaTrash.RollbackFiles(tr,"restore");MediaTrash.FinishRollback(tr);Check(!File.Exists(manual)&&File.ReadAllText(tr.Entries[0].Stored)=="manual bytes","Interrupted restore returns bytes to trash");
     Console.WriteLine($"{checks} retention checks passed");
 }finally{Directory.Delete(App.DataRoot,true);}

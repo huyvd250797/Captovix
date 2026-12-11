@@ -6,6 +6,8 @@ internal sealed record LibraryRetentionSettings
 {
     public bool Enabled {get;init;}
     public int Days {get;init;}=60;
+    public bool ProtectFavorites {get;init;}=true;
+    public bool UseCaptovixTrash {get;init;}
     public DateTime? EnabledAt {get;init;}
     public DateTime? LastRunDate {get;init;}
     public string[]? RemovedSourcePaths {get;init;}

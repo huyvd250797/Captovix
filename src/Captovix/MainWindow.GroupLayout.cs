@@ -7,25 +7,27 @@ public partial class MainWindow
 {
  private sealed record GroupTreeSelection(string[] Ids,string? Primary,string? Scope);
  private string _groupTreeKey="";
+ private string _groupTreeSelectionKey="";
  private void GroupTree_Expanded(object sender,RoutedEventArgs e){if(_layersReady)SyncProperties();}
  private void SyncGroupTree(EditorDocument? doc)
  {
   if(Ancestor<Expander>(ObjectTree) is {IsExpanded:false})return;
   GroupScopeLabel.Text=Surface.GroupScope is {} scope?$"Trong nhóm {scope[..4]} · Alt+click chọn riêng":"Toàn cây · nhấp đúp vào nhóm để đi vào";
   string key=doc==null?"":string.Join("|",doc.Annotations.Select(a=>$"{a.Id}:{a.Name}:{a.GroupId}:{string.Join('/',a.GroupPath??[])}:{a.Locked}:{a.Visible}"));
-  if(key!=_groupTreeKey||doc==null){_groupTreeKey=key;var open=new HashSet<string>();void Collect(ItemsControl p){foreach(var node in p.Items.OfType<TreeViewItem>()){if(node.IsExpanded&&node.Tag is string id)open.Add(id);Collect(node);}}Collect(ObjectTree);ObjectTree.Items.Clear();
-   if(doc!=null){var roots=new Dictionary<string,TreeViewItem>();foreach(var a in doc.Annotations.AsEnumerable().Reverse()){ItemsControl parent=ObjectTree;var chain=GroupLayout.Chain(a);for(int i=0;i<chain.Length;i++){var g=chain[i];if(!roots.TryGetValue(g,out var node)){var members=doc.Annotations.Where(x=>GroupLayout.Chain(x).Contains(g)).ToArray();node=new TreeViewItem{Tag=g,IsExpanded=open.Contains(g)||_groupTreeKey.Length<1};node.Header=TreeHeader($"Nhóm · {members.Length}",members.Select(x=>x.Id).ToArray(),a.Id,i>0?chain[i-1]:null,null);roots[g]=node;parent.Items.Add(node);}parent=node;}
+  if(key!=_groupTreeKey||doc==null){_groupTreeKey=key;_groupTreeSelectionKey="";var open=new HashSet<string>();void Collect(ItemsControl p){foreach(var node in p.Items.OfType<TreeViewItem>()){if(node.IsExpanded&&node.Tag is string id)open.Add(id);Collect(node);}}Collect(ObjectTree);ObjectTree.Items.Clear();
+   if(doc!=null){var membersByGroup=doc.Annotations.SelectMany(a=>GroupLayout.Chain(a).Select(g=>(Group:g,Item:a))).ToLookup(x=>x.Group,x=>x.Item);var roots=new Dictionary<string,TreeViewItem>();foreach(var a in doc.Annotations.AsEnumerable().Reverse()){ItemsControl parent=ObjectTree;var chain=GroupLayout.Chain(a);for(int i=0;i<chain.Length;i++){var g=chain[i];if(!roots.TryGetValue(g,out var node)){var members=membersByGroup[g].ToArray();node=new TreeViewItem{Tag=g,IsExpanded=open.Contains(g)||_groupTreeKey.Length<1};node.Header=TreeHeader($"Nhóm · {members.Length}",members.Select(x=>x.Id).ToArray(),a.Id,i>0?chain[i-1]:null,null);roots[g]=node;parent.Items.Add(node);}parent=node;}
     var label=string.IsNullOrWhiteSpace(a.Name)?a.Mockup!=null?$"{a.Mockup.Type} · {a.Text}":ShapeStudio.Label(a.Kind):a.Name;
     var leaf=new TreeViewItem{Tag="item:"+a.Id,Header=TreeHeader(label,[a.Id],a.Id,a.GroupId,a)};parent.Items.Add(leaf);
    }}
   }
+  var selectionKey="|"+string.Join("|",Surface.SelectedIds.Order());if(_groupTreeSelectionKey==selectionKey)return;_groupTreeSelectionKey=selectionKey;
   void Mark(ItemsControl p){foreach(var n in p.Items.OfType<TreeViewItem>()){if(n.Header is FrameworkElement h&&h.Tag is GroupTreeSelection choice){h.Opacity=choice.Ids.Any(Surface.SelectedIds.Contains)?1:.75;if(h is DockPanel panel&&panel.Children.OfType<TextBlock>().FirstOrDefault() is {} t)t.FontWeight=choice.Ids.All(Surface.SelectedIds.Contains)?FontWeights.SemiBold:FontWeights.Normal;}Mark(n);}}Mark(ObjectTree);
  }
  private FrameworkElement TreeHeader(string label,string[] ids,string? primary,string? scope,Annotation? a)
  {
   var row=new DockPanel{LastChildFill=true,Tag=new GroupTreeSelection(ids,primary,scope),ToolTip=label,Margin=new(0,2,0,2)};
   if(a!=null){foreach(var command in new[]{"Lock","Visible"}){var b=new Button{Content=AppIcons.Content(command=="Lock"?(a.Locked?"Lock":"Unlock"):(a.Visible?"Eye":"EyeOff"),"",11),Tag=command,CommandParameter=a.Id,Padding=new(2),Margin=new(1),Width=23,Height=24,ToolTip=command=="Lock"?"Khóa / mở khóa":"Ẩn / hiện"};DockPanel.SetDock(b,Dock.Right);b.Click+=(_,e)=>{Surface.SelectInGroup([a.Id],a.Id,a.GroupId);LayerToggle_Click(b,e);};row.Children.Add(b);}}
-  var text=new TextBlock{Text=label.Length>70?label[..70]+"…":label,MaxWidth=160,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};text.SetResourceReference(TextBlock.ForegroundProperty,"Text");row.Children.Add(text);return row;
+  var text=new TextBlock{Text=label.Length>70?label[..70]+"…":label,MaxWidth=160,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};text.SetResourceReference(TextBlock.ForegroundProperty,"Text");row.Children.Add(text);WireAdaptiveLayerDrag(row);return row;
  }
  private void ObjectTree_Changed(object sender,RoutedPropertyChangedEventArgs<object> e)
  {

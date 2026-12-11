@@ -28,7 +28,7 @@ public partial class MainWindow
     }
     private void ResumeWorkflow()
     {
-        _workflowSuspended=false;var hwnd=new WindowInteropHelper(this).Handle;
+        _workflowSuspended=false;if(App.IsTestProcess)return;var hwnd=new WindowInteropHelper(this).Handle;
         _tray?.Dispose();_tray=new(hwnd);var errors=_photoKeys!.Start(_workflow.Hotkeys);
         foreach(var id in new[]{2,3,4})if(!_hotkeys.Contains(id)&&Native.RegisterHotKey(hwnd,id,0x4006,(uint)(0x30+id)))_hotkeys.Add(id);
         if(errors.Count>0)WorkflowStatus.Text="Phím bị ứng dụng khác sử dụng: "+string.Join(", ",errors)+". Đổi phím rồi Lưu cấu hình.";
@@ -45,7 +45,7 @@ public partial class MainWindow
         AfterPhotoPicker.SelectedIndex=_workflow.Background?1:0;AutoCopyPhoto.IsChecked=_workflow.AutoCopy;CloseToTrayToggle.IsChecked=_workflow.CloseToTray;StartWindowsToggle.IsChecked=_workflow.StartWithWindows;StartTrayToggle.IsChecked=_workflow.StartInTray;
         HotkeyRows.Children.Clear();_keyEditors.Clear();
         foreach(var h in _workflow.Hotkeys.Where(h=>h.Action is PhotoAction.Region or PhotoAction.Display or PhotoAction.Repeat)){
-            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,4)};if(h.Action==PhotoAction.Element)row.Visibility=Visibility.Collapsed;var enabled=new CheckBox{Content=ActionName(h.Action),IsChecked=h.Enabled,Width=150};
+            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,4)};if(h.Action==PhotoAction.Element)row.Visibility=Visibility.Collapsed;var enabled=new CheckBox{Style=(Style)FindResource("SettingsToggle"),Content=ActionName(h.Action),IsChecked=h.Enabled,Width=150};
             var key=new TextBox{Text=h.Label,Tag=h,Width=230,IsReadOnly=true,ToolTip="Nhấn tổ hợp phím mới; bỏ chọn để tắt. Có thể dùng phím đơn, PrtSc hoặc tổ hợp. Windows kiểm tra phím trùng/dành riêng khi lưu. Dùng chuột để chuyển ô."};
             key.GotKeyboardFocus+=(_,_)=>PauseKeysForEditing();key.LostKeyboardFocus+=(_,_)=>RestoreKeysAfterEditing();
             void CaptureKey(object? sender,KeyEventArgs e){
@@ -59,7 +59,7 @@ public partial class MainWindow
             key.PreviewKeyUp+=(_,e)=>{var k=e.Key==Key.System?e.SystemKey:e.Key;if(k==Key.Snapshot)CaptureKey(key,e);};
             row.Children.Add(enabled);row.Children.Add(key);HotkeyRows.Children.Add(row);_keyEditors[h.Action]=(enabled,key);
         }
-        _captureConfirmReady=false;HybridCaptureToggle.IsChecked=_workflow.HybridUi;RequireEnterCapture.IsChecked=_workflow.RequireEnter;_captureConfirmReady=true;RenderToolShortcuts();SyncCaptureBorder();
+        _captureConfirmReady=false;HybridCaptureToggle.IsChecked=_workflow.HybridUi;RequireEnterCapture.IsChecked=_workflow.RequireEnter;_captureConfirmReady=true;RenderQuickCaptureSettings();RenderToolShortcuts();SyncCaptureBorder();
         CaptureButton.ToolTip=_workflow.Hotkeys.First(h=>h.Action==PhotoAction.Region).Label;
     }
     private void HybridCapture_Changed(object sender,RoutedEventArgs e){if(!_captureConfirmReady||_busy)return;try{var next=_workflow.Clone();next.HybridUi=HybridCaptureToggle.IsChecked==true;SaveWorkflow(next);SetStatus(next.HybridUi?"Hybrid Smart Capture đã bật.":"Chụp ảnh/OCR; không thu thập cấu trúc UI.");}catch(Exception ex){App.Log(ex);_captureConfirmReady=false;HybridCaptureToggle.IsChecked=_workflow.HybridUi;_captureConfirmReady=true;SetStatus(ex.Message);}}
@@ -114,6 +114,7 @@ public partial class MainWindow
 
     private void QueueCapture(bool video,PhotoAction action=PhotoAction.Current)
     {
+        if(_storageTrashOpen)return;
         // Leave WPF input/menu routing before creating or hiding any HWNDs.
         Dispatcher.BeginInvoke(()=>_=CaptureAsync(video,action),DispatcherPriority.Background);
     }
@@ -139,6 +140,7 @@ public partial class MainWindow
         Add("Mở Editor",()=>ShowEditor(),!_busy);
         foreach(var action in new[]{PhotoAction.Region,PhotoAction.Display,PhotoAction.Repeat})
             Add(ActionName(action),()=>QueueCapture(false,action),!_busy&&!_updateApplying);
+        if(_workflow.QuickCapture.Enabled)Add(_quickSessionName==null?"Bắt đầu phiên chụp liên tục":"Kết thúc phiên chụp liên tục",ToggleQuickSession,!_busy);
         if(_busy)Add(_fidelityProcess!=null?"Hủy kiểm chứng SDR":_recordingActive?"Dừng và lưu video":"Hủy phiên chụp",CancelCapture);
         menu.Items.Add(new Separator());Add("Bản quyền & khôi phục",()=>{ShowEditor();License_Click(this,new());});Add("Thoát Captovix",RequestExit);AppMenus.Decorate(menu);_tray?.Foreground();menu.IsOpen=true;
     }

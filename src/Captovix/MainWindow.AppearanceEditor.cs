@@ -40,10 +40,10 @@ public partial class MainWindow
         var iconEnd = new TextBox { Text = saved.IconEnd };
         var iconBackground = new TextBox { Text = saved.IconBackground };
         var iconBackgroundEnd = new TextBox { Text = saved.IconBackgroundEnd };
-        var backgroundGradient = new CheckBox { Content = "Gradient nền logo", IsChecked = saved.IconBackgroundGradient, Margin = new Thickness(3, 8, 0, 3) };
-        var gradient = new CheckBox { Content = "Gradient màu nhấn", IsChecked = saved.AccentGradient, Margin = new Thickness(3, 8, 0, 3) };
-        var follow = new CheckBox { Content = "Màu hình logo theo màu nhấn", IsChecked = saved.IconUsesAccent, Margin = new Thickness(3, 8, 0, 3) };
-        var iconGradient = new CheckBox { Content = "Gradient cho hình logo", IsChecked = saved.IconGradient, Margin = new Thickness(3, 8, 0, 3) };
+        var backgroundGradient = new CheckBox{Style=(Style)FindResource("SettingsToggle"), Content = "Gradient nền logo", IsChecked = saved.IconBackgroundGradient, Margin = new Thickness(3, 8, 0, 3) };
+        var gradient = new CheckBox{Style=(Style)FindResource("SettingsToggle"), Content = "Gradient màu nhấn", IsChecked = saved.AccentGradient, Margin = new Thickness(3, 8, 0, 3) };
+        var follow = new CheckBox{Style=(Style)FindResource("SettingsToggle"), Content = "Màu hình logo theo màu nhấn", IsChecked = saved.IconUsesAccent, Margin = new Thickness(3, 8, 0, 3) };
+        var iconGradient = new CheckBox{Style=(Style)FindResource("SettingsToggle"), Content = "Gradient cho hình logo", IsChecked = saved.IconGradient, Margin = new Thickness(3, 8, 0, 3) };
 
         var angle = new Slider { Minimum = 0, Maximum = 360, Value = saved.GradientAngle, TickFrequency = 15, IsSnapToTickEnabled = true, Margin = new Thickness(5) };
         var angleText = new TextBlock();

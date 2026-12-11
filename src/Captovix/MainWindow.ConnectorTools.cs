@@ -22,6 +22,7 @@ public partial class MainWindow
             Add(menu,"Sửa Mockup chữ / nút…",()=>EditMockup_Click(this,new()),Surface.Selected?.Mockup!=null&&active);
             Add(menu,"Hoàn tác",()=>Undo_Click(this,new()),_session.CanUndo);Add(menu,"Làm lại",()=>Redo_Click(this,new()),_session.CanRedo);menu.Items.Add(new Separator());
             Add(menu,"Copy đối tượng · Ctrl+C",CopyObjects,Surface.SelectedIds.Count>0);Add(menu,"Dán · Ctrl+V",PasteObjects);
+            Add(menu,"Sao chép định dạng",CopyStudioStyle,active&&Surface.SelectedIds.Count==1);Add(menu,"Áp dụng định dạng",PasteStudioStyle,active&&_studioCopiedStyle!=null);Add(menu,"Lưu mẫu chú thích…",SaveStudioTemplate,active);Add(menu,"Chèn mẫu chú thích…",InsertStudioTemplate,AdaptiveImageReady);
             Add(menu,"Hợp nhất ảnh",async ()=>await FlattenSelectedImageAsync(),active&&SelectedImage()!=null);
             Add(menu,"Nhân bản · Ctrl+D",()=>ObjectCommand("Duplicate"),active);
             Add(menu,"Nhóm · Ctrl+G",()=>ObjectCommand("Group"),active&&units.Length>1);
@@ -33,7 +34,7 @@ public partial class MainWindow
             Add(align,"Chia đều ngang",()=>ObjectCommand("Horizontal"),units.Length>=3);Add(align,"Chia đều dọc",()=>ObjectCommand("Vertical"),units.Length>=3);
             var members=ObjectControl.Members(_session.Document,Surface.SelectedIds);bool unlock=members.Any(a=>a.Locked);
             Add(menu,unlock?"Mở khóa đối tượng":"Khóa đối tượng",()=>{_session.Change(d=>ObjectControl.Lock(d,Surface.SelectedIds,!unlock));Surface.Refresh();SyncProperties();},members.Length>0);
-            Add(menu,"Ẩn đối tượng · hiện lại ở Layers",()=>{_session.Change(d=>ObjectControl.Show(d,Surface.SelectedIds,false));Surface.Refresh();SyncProperties();},active);
+            Add(menu,"Ẩn đối tượng · hiện lại ở Layers",()=>{if(members.Any(a=>a.IsRedaction)&&AppDialog.Show(this,"Ẩn vùng che có thể để lộ nội dung gốc. Tiếp tục?","Cảnh báo bảo mật",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;_session.Change(d=>ObjectControl.Show(d,Surface.SelectedIds,false));Surface.Refresh();SyncProperties();},active);
             Add(menu,"Tháo liên kết đường nối",()=>Surface.DetachConnectors(),active&&members.Any(a=>a.StartAnchor!=null||a.EndAnchor!=null));
             Add(menu,"Xóa đối tượng · Delete",()=>Surface.DeleteSelected(),active);menu.Items.Add(new Separator());
             Add(menu,"Copy ảnh đã chỉnh · Ctrl+Shift+C",()=>Copy_Click(this,new()));Add(menu,"Xuất ảnh…",()=>Export_Click(this,new()));Add(menu,"OCR & chỉnh chữ…",()=>Assist_Click(this,new()));AppMenus.Decorate(menu);

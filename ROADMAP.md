@@ -1,3 +1,48 @@
+# Captovix V1.77.0 — Recording Experience
+
+- Baseline V1.76.0 BuildFix2, pinned FFmpeg retry/cache and Editor file-sharing fix retained.
+- Library filter card with equal 36 DIP fields, responsive wrapping, reset header and separate OCR actions. Bulk expand/collapse date groups (including unloaded dates on collapse); preserve existing sorting and selection.
+- Frameless two-triangle ±10-second seek icons in normal/fullscreen viewer. Settings navigation/search and scoped control sizes; original per-section save behavior retained.
+- Compact recording bar with expandable detail, live mute for initially enabled audio sources, MP4 bytes and free-space estimates, existing safe-stop and audio clock. Manual verified copy/import for playable pending MP4 in current media root; original and sidecars retained.
+- 24 candidate suites plus installer contract. See docs/V1.77.0-VALIDATION.md for exact limits; Windows build and runtime not verified here.
+
+# Captovix V1.76.0 — OCR Search & Smart Privacy
+
+- Smart Library: vertical date groups, horizontal wrapping tiles, fixed card metrics, split sidebar counts, viewport-driven thumbnails and visible error states.
+- Local opt-in OCR indexing while the library is open; per-item DPAPI encrypted cache, revision checks, metadata/OCR search, line highlights in preview.
+- Existing OCR dialog: clean/join text, TXT export, editable TSV and CSV for simple tables. Privacy suggestions from OCR line geometry; confirmed flattened copy/PNG without editing original. Quick Capture explicit privacy review.
+- Candidate release requires 21 suites plus installer contract. See docs/V1.76.0-VALIDATION.md for exact limits and Windows acceptance.
+
+# Captovix V1.75.0 — Smart Annotation Studio
+
+- Cross-volume private trash: verified copy with transaction journal, rollback, free-space check, cancel and byte progress.
+- Smart Mini Map: auto-hide, fade, pin, drag and safe reduced preview.
+- Smart Library: time tree and day groups, compact toolbar and incremental loading.
+- Format painter and editable vector templates via context menu / Command Palette. Reuse existing annotation engines.
+- See docs/V1.75.0-VALIDATION.md for limitations and mandatory Windows acceptance.
+
+# Captovix — Roadmap mới (V1.74.0)
+
+| Version | Release | Status |
+|---|---|---|
+| V1.70.1 | Core Reliability & Data Safety | Source; Windows acceptance pending |
+| V1.71.0 | Smart Library Experience | Source candidate; Windows acceptance pending |
+| V1.72.0 | Safe Storage & Recovery | Source candidate; Windows acceptance pending |
+| V1.73.0 | Quick Capture Experience | Partial source candidate; Windows acceptance pending |
+| V1.74.0 | Adaptive Editor UX | Source candidate; Windows acceptance pending |
+| V1.75.0 | Smart Annotation Studio | Source candidate |
+| V1.76.0 | OCR Search & Smart Privacy | Partial source candidate; Windows acceptance pending |
+| V1.77.0 | Recording Experience | Planned |
+| V1.78.0 | Quick Video Editor | Planned |
+| V1.79.0 | Advanced Video Studio | Planned |
+| V1.80.0 | Step-by-Step Documentation | Planned |
+| V1.81.0 | Productivity Tools | Planned |
+| V1.82.0 | Performance & Accessibility | Planned |
+| V1.83.0 | Release Management | Planned |
+| V2.0.0 | Captovix Professional | Planned |
+
+## Historical roadmap
+
 # Captovix — roadmap hiệu năng và trải nghiệm, cập nhật V1.70.0
 
 Boss chọn các mốc Mockup M1/V1.38, M2/V1.39 và M3/V1.40 và M4/V1.41. Phạm vi Image Tools & OCR tổng thể chuyển backlog chưa gán số; roadmap cũ bên dưới là lịch sử.

@@ -32,6 +32,10 @@ public sealed class FrozenDesktop : IDisposable
         var crop=new CroppedBitmap(_image!,new Int32Rect(display.X-Frame.Bounds.X,display.Y-Frame.Bounds.Y,display.Width,display.Height));crop.Freeze();
         var brush=new ImageBrush(crop){Stretch=Stretch.Fill,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top};brush.Freeze();return brush;
     }
+    public BitmapSource CropBitmap(PixelRect region)
+    {
+        PrepareOverlay();var bounds=Frame.Bounds;var crop=new CroppedBitmap(_image!,new Int32Rect(region.X-bounds.X,region.Y-bounds.Y,region.Width,region.Height));crop.Freeze();return crop;
+    }
     public void Save(PixelRect region,string path)
     {
         if(_image is {} image){

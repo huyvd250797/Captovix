@@ -12,7 +12,13 @@ internal static class Program
     [STAThread] private static int Main()
     {
         string? originalFile=null;MediaItem? item=null;string? lifecycleRoot=null;var lifecycleItems=new List<MediaItem>();
+        void CleanupFixtures(){foreach(var media in lifecycleItems)DocumentStore.Delete(media);if(lifecycleRoot!=null&&Directory.Exists(lifecycleRoot))Directory.Delete(lifecycleRoot,true);if(item!=null)DocumentStore.Delete(item);if(originalFile!=null)File.Delete(originalFile);}
+        bool cleaned=false;
         try{
+            // A new sandbox need not contain HybridCaptures, Edits or Thumbnails.
+            var absent=new MediaItem{Id=Guid.NewGuid().ToString("N")};
+            DocumentStore.Delete(absent);DocumentStore.Delete(absent);
+            Check(!File.Exists(DocumentStore.EditPath(absent.Id))&&!File.Exists(DocumentStore.ThumbnailPath(absent.Id)),"Optional sidecar cleanup is idempotent in a fresh profile");
             var pixels=Enumerable.Repeat((byte)255,64*48*4).ToArray();int blue=(10*64+10)*4;pixels[blue]=255;pixels[blue+1]=pixels[blue+2]=0;
             var source=BitmapSource.Create(64,48,96,96,PixelFormats.Bgra32,null,pixels,64*4);source.Freeze();
             var doc=new EditorDocument{OriginalWidth=64,OriginalHeight=48,SourceHash="hash"};
@@ -40,8 +46,14 @@ internal static class Program
                 Check(full.AsSpan(0,4).SequenceEqual(pattern.AsSpan(0,4)),"Export leaves pixels outside mask untouched: "+kind);
                 var again=Pixels(EditorRenderer.Render(patterned,EditorDocument.Deserialize(masked.Serialize())));Check(full.SequenceEqual(again),"Mask export is stable after sidecar roundtrip/cache reuse: "+kind);
                 masked.Crop=new(16,12,32,24);var cropped=Pixels(EditorRenderer.Render(patterned,masked));bool matches=true;
-                for(int row=0;row<24;row++)matches&=cropped.AsSpan(row*32*4,32*4).SequenceEqual(full.AsSpan(((row+12)*80+16)*4,32*4));
-                Check(matches,"Cropping does not shift the mask pixel grid: "+kind);
+                // Crop is a privacy boundary: the filter must not sample excluded source pixels.
+                // Away from the halo or partial pixel blocks, original source-grid alignment is unchanged.
+                int margin=kind==AnnotationKind.Cover?0:mask.EffectSize;
+                for(int row=margin;row<24-margin;row++)for(int col=margin;col<32-margin;col++)matches&=cropped.AsSpan((row*32+col)*4,4).SequenceEqual(full.AsSpan(((row+12)*80+16+col)*4,4));
+                Check(matches,"Crop preserves interior source-grid alignment: "+kind);
+                var altered=(byte[])pattern.Clone();for(int y=0;y<60;y++)for(int x=0;x<80;x++)if(x<16||x>=48||y<12||y>=36){int at=(y*80+x)*4;altered[at]=255;altered[at+1]=0;altered[at+2]=255;}
+                var changed=BitmapSource.Create(80,60,96,96,PixelFormats.Bgra32,null,altered,80*4);changed.Freeze();
+                Check(cropped.SequenceEqual(Pixels(EditorRenderer.Render(changed,masked))),"Crop boundary prevents excluded pixel leakage: "+kind);
                 var maskSurface=new EditorSurface();maskSurface.Load(patterned,new(masked));maskSurface.SetZoom(.25);
                 Check(Pixels(maskSurface.Flatten()).SequenceEqual(cropped),"Mask export is independent of canvas zoom: "+kind);
                 maskSurface.SelectAll();maskSurface.Nudge(1,0);Check(maskSurface.SelectedIds.Count==1&&mask.X1==11,"Selection and nudge include mask objects: "+kind);
@@ -110,7 +122,10 @@ internal static class Program
             Check(EditorDocument.Deserialize(File.ReadAllText(DocumentStore.EditPath(item.Id))).Version==12,"Sidecar migration writes current schema after making backup");
             File.Delete(DocumentStore.EditPath(item.Id)+".pre-v1.13.bak");
             DocumentStore.Delete(item);Check(!File.Exists(DocumentStore.EditPath(item.Id)),"Sidecar cleanup removes the selected item only");
-            var app=new App();app.InitializeComponent();var window=new MainWindow();
+            var app=new App();app.InitializeComponent();
+            // Selection/save now await background I/O. Marshal continuations onto the WPF dispatcher.
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
+            var window=new MainWindow();
             Check(window.WindowState==WindowState.Maximized,"Editor starts maximized");
             Check(window.Title.Contains("Captovix")&&window.Title.Contains("V"+VersionInfo.Current),"Window identity matches the app version");
             var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
@@ -143,55 +158,71 @@ internal static class Program
             Invoke("BeginInlineText");input.Text="Lưu phần đang gõ";Invoke("FlushEdits",false);
             Check(inlineSession.Document.Annotations[0].Text=="Lưu phần đang gõ"&&input.Visibility==Visibility.Collapsed,"Save preparation commits an active inline buffer");
             Invoke("BeginInlineText");input.Text="Xuất phần đang gõ";Check((bool)Invoke("PrepareCropForExport")!&&inlineSession.Document.Annotations[0].Text=="Xuất phần đang gõ","Export preparation includes the latest inline text");
+            // Inline editing can extend the canvas when text exceeds an 80x60 source.
+            // Assert that the edited text is not clipped by the current output, then use
+            // a separate, small in-bounds annotation for exact transform dimension tests.
+            var inlineBounds=EditorRenderer.ContentBounds(inlineSession.Document.Annotations[0]);
+            var inlineLayout=uiSurface.Layout!;
+            var inlineCorners=new[]{inlineLayout.ToOutput(inlineBounds.Left,inlineBounds.Top),inlineLayout.ToOutput(inlineBounds.Right,inlineBounds.Bottom)};
+            Check(inlineCorners.All(p=>p.X>=-0.01&&p.Y>=-0.01&&p.X<=inlineLayout.Width+0.01&&p.Y<=inlineLayout.Height+0.01),$"Inline text fits expanded canvas: {inlineLayout.Width}x{inlineLayout.Height}, ink={inlineBounds}");
+            var transformSession=new EditorSession(new(){OriginalWidth=80,OriginalHeight=60});
+            var transformText=new Annotation{Kind=AnnotationKind.Text,X1=10,Y1=10,Text="A",FontSize=12};
+            transformSession.Document.Annotations.Add(transformText);
+            typeof(MainWindow).GetField("_session",flags)!.SetValue(window,transformSession);
+            uiSurface.Load(patterned,transformSession);uiSurface.SelectIds([transformText.Id]);
+            Check(uiSurface.Layout!.Width==80&&uiSurface.Layout.Height==60,"Transform fixture starts with exact source dimensions and no automatic margins");
             Action<ImageAppearance> styleChange=s=>{s.QuarterTurns=1;s.ResizeWidth=40;s.ResizeHeight=80;s.CanvasWidth=60;s.CanvasHeight=90;s.Padding=5;s.BorderWidth=2;s.Transparent=false;};
             Invoke("ApplyAppearance",styleChange,false);
-            Check(uiSurface.Layout!.Width==74&&uiSurface.Layout.Height==104&&inlineSession.Document.Annotations[0].X1==10,"MainWindow transform changes output dimensions without moving source annotations");
+            Check(uiSurface.Layout!.Width==74&&uiSurface.Layout.Height==104&&transformSession.Document.Annotations[0].X1==10,$"MainWindow transform changes output dimensions without moving source annotations (expected 74x104, actual {uiSurface.Layout?.Width}x{uiSurface.Layout?.Height}, X1={transformSession.Document.Annotations[0].X1})");
             var resizeWidth=(System.Windows.Controls.TextBox)window.FindName("ResizeW");var resizeHeight=(System.Windows.Controls.TextBox)window.FindName("ResizeH");resizeWidth.Text="20";
             Check(resizeHeight.Text=="40","Resize inspector preserves current image aspect ratio");
-            Invoke("ApplyResize_Click",window,new RoutedEventArgs());Check(inlineSession.Document.Appearance.ResizeWidth==20&&inlineSession.Document.Appearance.ResizeHeight==40,"Resize inspector applies numeric output dimensions");
-            inlineSession.Undo();Check(inlineSession.Document.Appearance.ResizeWidth==40,"Resize inspector creates one undo transaction");uiSurface.Refresh();
+            Invoke("FlushAutoProperties");Check(transformSession.Document.Appearance.ResizeWidth==20&&transformSession.Document.Appearance.ResizeHeight==40,"Resize inspector applies numeric output dimensions");
+            Invoke("Undo_Click",window,new RoutedEventArgs());Check(transformSession.Document.Appearance.ResizeWidth==40,"Resize inspector creates one undo transaction");uiSurface.Refresh();
             Invoke("ApplyAppearance",(Action<ImageAppearance>)(_=>{}),true);
-            Check(!inlineSession.Document.Appearance.HasEdits&&inlineSession.Document.Annotations.Count==1,"Reset appearance keeps the editable annotation layer");
+            Check(!transformSession.Document.Appearance.HasEdits&&transformSession.Document.Annotations.Count==1,"Reset appearance keeps the editable annotation layer");
             Invoke("RenderWorkflow");
             Check(window.FindName("WorkflowPanel") is System.Windows.Controls.StackPanel,"Workflow configuration is part of the single Editor");
-            Check(((System.Windows.Controls.StackPanel)window.FindName("HotkeyRows")).Children.Count==5,"Five photo hotkey editors are generated");
+            Check(((System.Windows.Controls.StackPanel)window.FindName("HotkeyRows")).Children.Count==3,"Three current photo hotkey editors are generated");
             Check(((System.Windows.Controls.ComboBox)window.FindName("AfterPhotoPicker")).SelectedIndex==0,"After-capture defaults to opening Editor");
             Check(((System.Windows.Controls.CheckBox)window.FindName("CloseToTrayToggle")).IsChecked==false&&((System.Windows.Controls.CheckBox)window.FindName("StartWindowsToggle")).IsChecked==false,"Tray closing and autorun are opt-in");
-            Check(((System.Windows.Controls.ComboBox)window.FindName("CapturePresetPicker")).Items.Count==3,"Capture presets are populated independently of annotation presets");
-            Check(window.FindName("PresetPicker")!=window.FindName("CapturePresetPicker"),"Capture and annotation preset controls remain distinct");
+            // The old CapturePresetPicker was removed from the UI; the legacy capture preset data remains separate.
+            var workflow=(CaptureWorkflowSettings)typeof(MainWindow).GetField("_workflow",flags)!.GetValue(window)!;
+            Check(workflow.Presets.Select(p=>p.Id).SequenceEqual(new[]{"guide","quick","report"}),"Legacy capture preset data retains its three distinct defaults");
+            Check(window.FindName("PresetPicker") is System.Windows.Controls.ComboBox annotationPresets&&annotationPresets.ItemsSource is IEnumerable<AnnotationPreset>,"Annotation preset control binds annotation presets, not capture presets");
             Check(!((System.Windows.Controls.Button)window.FindName("CancelCaptureButton")).IsEnabled,"Cancel is unavailable while idle");
-            Check(inlineSession.Document.Annotations.Count==1,"Rendering workflow configuration preserves edited image objects");
+            Check(transformSession.Document.Annotations.Count==1,"Rendering workflow configuration preserves edited image objects");
             // Regression for the 1.5.0 stack trace: VisualChanged fires with
             // a stale MainWindow session while the surface has no layout.
             uiSurface.Load(null,null);
             Check(((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text==""&&((System.Windows.Controls.TextBlock)window.FindName("ZoomLabel")).Text=="—","Cleared surface tolerates a stale window session and clears image/zoom readouts");
             Check(!((System.Windows.Controls.Button)window.FindName("RestoreCropButton")).IsEnabled&&!((System.Windows.Controls.StackPanel)window.FindName("ImageStylePanel")).IsEnabled,"Empty surface disables crop restore and appearance controls");
-            uiSurface.Load(patterned,inlineSession);
-            Check(((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text.StartsWith("80 × 60"),"Reload restores readout from the matching document layout");
+            uiSurface.Load(patterned,transformSession);
+            Check(((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text.StartsWith("Xuất: 80 × 60"),"Reload restores readout from the matching document layout");
             Invoke("UnloadEditor");Invoke("UnloadEditor");
             Check(uiSurface.Session==null&&uiSurface.Original==null&&typeof(MainWindow).GetField("_session",flags)!.GetValue(window)==null,"Repeated unload is safe and clears both document owners");
             lifecycleRoot=Path.Combine(Path.GetTempPath(),"Captovix-Lifecycle-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(lifecycleRoot);
             MediaItem Fixture(BitmapSource bitmap,string name){var path=Path.Combine(lifecycleRoot,name+".png");var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bitmap));using(var f=File.Create(path))enc.Save(f);var media=new MediaItem{Id=Guid.NewGuid().ToString("N"),Title=name,FilePath=path,Width=bitmap.PixelWidth,Height=bitmap.PixelHeight};lifecycleItems.Add(media);return media;}
             var first=Fixture(source,"first");var second=Fixture(patterned,"second");
             void WaitFor(Func<bool> ready){var timeout=System.Diagnostics.Stopwatch.StartNew();while(!ready()){if(timeout.Elapsed.TotalSeconds>15)throw new Exception("Async image load timeout");var frame=new System.Windows.Threading.DispatcherFrame();System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(()=>frame.Continue=false,System.Windows.Threading.DispatcherPriority.Background);System.Windows.Threading.Dispatcher.PushFrame(frame);System.Threading.Thread.Sleep(1);}}
-            var rows=new System.Collections.ObjectModel.ObservableCollection<MediaItem>{first,second};var list=(System.Windows.Controls.ListBox)window.FindName("MediaList");list.ItemsSource=rows;list.SelectedItem=first;WaitFor(()=>uiSurface.Session!=null);
+            bool Opened(MediaItem media)=>uiSurface.Session!=null&&uiSurface.Layout!=null&&ReferenceEquals(typeof(MainWindow).GetField("_activeItem",flags)!.GetValue(window),media);
+            var rows=new System.Collections.ObjectModel.ObservableCollection<MediaItem>{first,second};var list=(System.Windows.Controls.ListBox)window.FindName("MediaList");list.ItemsSource=rows;list.SelectedItem=first;WaitFor(()=>Opened(first));
             var firstSession=(EditorSession)typeof(MainWindow).GetField("_session",flags)!.GetValue(window)!;
             firstSession.Change(d=>{d.Crop=new(2,2,40,30);d.Annotations.Add(new(){Kind=AnnotationKind.Rectangle,X1=4,Y1=4,X2=24,Y2=20});d.Appearance.Padding=4;});
-            list.SelectedItem=second;WaitFor(()=>uiSurface.Session!=null&&uiSurface.Session!=firstSession);
+            list.SelectedItem=second;WaitFor(()=>Opened(second)&&uiSurface.Session!=firstSession);
             Check(uiSurface.Session?.Document.OriginalWidth==80&&uiSurface.Layout?.Width==80,"Actual ListBox image-to-image transition opens the new image without a null layout failure");
             Check(File.Exists(DocumentStore.EditPath(first.Id)),"Switching commits the edited prior image sidecar");
             list.SelectedItem=first;list.SelectedItem=second;WaitFor(()=>uiSurface.Session!=null&&ReferenceEquals(typeof(MainWindow).GetField("_activeItem",flags)!.GetValue(window),second));Check(uiSurface.Session!.Document.OriginalWidth==80,"Rapid image switches discard stale asynchronous results");
             var readout=((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text;
             firstSession.Change(d=>d.Annotations.Add(new(){Kind=AnnotationKind.Step,X1=5,Y1=5}));
             Check(((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text==readout,"An unloaded session cannot update the new document UI");
-            bool switching=true;for(var n=0;n<30;n++){list.SelectedItem=first;switching&=uiSurface.Layout?.Width==48&&uiSurface.Session?.Document.Annotations.Count==1;list.SelectedItem=second;switching&=uiSurface.Layout?.Width==80&&uiSurface.Session?.Document.Annotations.Count==0;}
+            bool switching=true;for(var n=0;n<30;n++){list.SelectedItem=first;WaitFor(()=>Opened(first));switching&=uiSurface.Layout?.Width==48&&uiSurface.Session?.Document.Annotations.Count==1;list.SelectedItem=second;WaitFor(()=>Opened(second));switching&=uiSurface.Layout?.Width==80&&uiSurface.Session?.Document.Annotations.Count==0;}
             Check(switching,"Thirty image-switch roundtrips retain separate crop/style/annotation state");
-            list.SelectedItem=null;
+            list.SelectedItem=null;WaitFor(()=>uiSurface.Session==null);
             Check(uiSurface.Session==null&&uiSurface.Layout==null&&((System.Windows.Controls.StackPanel)window.FindName("EmptyState")).Visibility==Visibility.Visible,"Clearing the library selection safely unloads the image");
-            rows.Add(Fixture(tiny,"new-capture"));list.SelectedItem=rows[^1];
+            rows.Add(Fixture(tiny,"new-capture"));list.SelectedItem=rows[^1];WaitFor(()=>Opened(rows[^1]));
             Check(uiSurface.Layout?.Width==4&&uiSurface.Layout?.Height==3,"Selecting a newly added capture/import row after an empty selection opens correctly");
             Check(MediaStore.LoadImage(first.FilePath).PixelWidth==64&&MediaStore.LoadImage(second.FilePath).PixelWidth==80,"Switching edited media leaves both original image dimensions intact");
-            Check(((System.Windows.Controls.TextBlock)window.FindName("OriginalSizeLabel")).Text.Contains("4 × 3")&&((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text.StartsWith("4 × 3"),"Original and export dimensions are separate readouts");
+            Check(((System.Windows.Controls.TextBlock)window.FindName("OriginalSizeLabel")).Text.Contains("4 × 3")&&((System.Windows.Controls.TextBlock)window.FindName("ImageSizeLabel")).Text.StartsWith("Xuất: 4 × 3"),"Original and export dimensions are separate readouts");
             typeof(MainWindow).GetField("_actualPixels",flags)!.SetValue(window,true);typeof(MainWindow).GetField("_fitMode",flags)!.SetValue(window,false);uiSurface.SetDisplayScale(1);uiSurface.SetZoom(1);
             double previousDpi=1;bool exactZoom=true;
             foreach(var dpi in new[]{1.25,1.5,1.75,2,1d}){Invoke("OnDpiChanged",new DpiScale(previousDpi,previousDpi),new DpiScale(dpi,dpi));exactZoom&=Math.Abs(uiSurface.PhysicalZoom-1)<1e-9;previousDpi=dpi;}
@@ -201,24 +232,40 @@ internal static class Program
             Check(freeZoom,"Simulated Editor DPI events preserve a chosen physical zoom without changing output");
             Check(uiSurface.Flatten().PixelWidth==4&&uiSurface.Flatten().PixelHeight==3,"Editor monitor transitions do not change exported pixel dimensions");
             // V1.7 inspector integration on a real MainWindow/session.
-            list.SelectedItem=second;WaitFor(()=>uiSurface.Session!=null&&uiSurface.Session!=firstSession);Invoke("SelectTool",EditorTool.Shape);
+            list.SelectedItem=second;WaitFor(()=>Opened(second));Invoke("SelectTool",EditorTool.Shape);
             var shapeSession=(EditorSession)typeof(MainWindow).GetField("_session",flags)!.GetValue(window)!;
             var styledShape=new Annotation{Kind=AnnotationKind.Rectangle,X1=10,Y1=10,X2=60,Y2=45};shapeSession.Change(d=>d.Annotations.Add(styledShape));uiSurface.SelectIds([styledShape.Id]);
             var shapePicker=(System.Windows.Controls.ComboBox)window.FindName("ShapeKindPicker");shapePicker.SelectedValue=AnnotationKind.Star;
             Check(styledShape.Kind==AnnotationKind.Star&&styledShape.X1==10&&styledShape.X2==60,"Shape picker converts the selected shape without changing its bounds");
             void Field(string name,string value)=>((System.Windows.Controls.TextBox)window.FindName(name)).Text=value;
-            Field("ShapeStrokeHex","#123456");Field("ShapeFillHex","#FFE28A");Field("ShapeThickness","7.5");Field("ShapeStarPoints","7");Field("ShapeStarInset","35");
+            // Fill toggle commits immediately and refreshes the inspector. Set it before typing the rest of the style.
             ((System.Windows.Controls.CheckBox)window.FindName("ShapeFillEnabled")).IsChecked=true;
+            var beforeStyle=shapeSession.Document.Serialize();
+            Field("ShapeStrokeHex","#123456");Field("ShapeFillHex","#FFE28A");Field("ShapeThickness","7.5");Field("ShapeStarPoints","7");Field("ShapeStarInset","35");
             ((System.Windows.Controls.ComboBox)window.FindName("ShapeDash")).SelectedIndex=3;
             Check((bool)Invoke("ApplyShapeStyle")!&&styledShape.Stroke==7.5&&styledShape.Dash==StrokePattern.DashDot&&styledShape.FillColor=="#FFE28A"&&styledShape.StarPoints==7,"Inspector commits validated shape styling");
-            var styleJson=shapeSession.Document.Serialize();Field("ShapeThickness","NaN");Check(!(bool)Invoke("ApplyShapeStyle")!&&shapeSession.Document.Serialize()==styleJson,"Invalid inspector input leaves document untouched");Invoke("SyncProperties");
-            shapeSession.Undo();uiSurface.Refresh();Check(shapeSession.Document.Annotations[0].Stroke==4&&shapeSession.Document.Annotations[0].Kind==AnnotationKind.Star,"Style inspector has one complete undo step");shapeSession.Redo();uiSurface.Refresh();
+            var styleJson=shapeSession.Document.Serialize();Field("ShapeThickness","NaN");Check(!(bool)Invoke("ApplyShapeStyle")!&&shapeSession.Document.Serialize()==styleJson,"Invalid inspector input leaves document untouched");Invoke("FlushAutoProperties");Check(shapeSession.Document.Serialize()==styleJson,"Automatic property flush also rejects invalid input");
+            Invoke("Undo_Click",window,new RoutedEventArgs());Check(shapeSession.Document.Serialize()==beforeStyle,"Style inspector has one complete undo step");Invoke("Redo_Click",window,new RoutedEventArgs());Check(shapeSession.Document.Serialize()==styleJson,"Style inspector redo restores the committed style");
             Invoke("SelectTool",EditorTool.Line);Check(uiSurface.SelectedIds.Count==0&&uiSurface.Tool==EditorTool.Line,"Choosing a drawing tool prepares defaults without altering previous objects");
+            Invoke("SelectTool",EditorTool.Shape); // Shape presets are now filtered to the active tool family.
             var selectedPreset=(System.Windows.Controls.ComboBox)window.FindName("PresetPicker");selectedPreset.SelectedItem=selectedPreset.Items.Cast<AnnotationPreset>().First(p=>p.Name=="Khoanh lỗi đỏ");var prior=shapeSession.Document.Serialize();
             Invoke("ApplyPreset_Click",new System.Windows.Controls.Button{Tag="Defaults"},new RoutedEventArgs());Check(shapeSession.Document.Serialize()==prior&&uiSurface.Tool==EditorTool.Shape&&uiSurface.ShapeDefaults.Dash==StrokePattern.Dash,"Use-preset-for-new changes defaults without changing drawn objects");
+            // Exercise real pending thumbnail reads at shutdown; do not skip cleanup or
+            // swallow sharing violations. Wait only for physical I/O, not UI continuations.
+            var store=(MediaStore)typeof(MainWindow).GetField("_store",flags)!.GetValue(window)!;
+            foreach(var media in lifecycleItems)store.RequestThumbnail(media);
             window.Close();
+            ((Task)Invoke("DrainEditorReads")!).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+            Check(true,"Closing Editor drains thumbnail and image read workers before cleanup");
+            // A stable snapshot reader must allow deletion of the optional sidecar.
+            var shareFixture=new MediaItem{Id=Guid.NewGuid().ToString("N")};lifecycleItems.Add(shareFixture);
+            var sharePath=DocumentStore.EditPath(shareFixture.Id);Directory.CreateDirectory(Path.GetDirectoryName(sharePath)!);File.WriteAllText(sharePath,"snapshot");
+            var openSnapshot=typeof(RecoveryFiles).GetMethod("OpenReadSnapshot",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!;
+            using(var reader=(FileStream)openSnapshot.Invoke(null,[sharePath])!){DocumentStore.Delete(shareFixture);using var textReader=new StreamReader(reader);Check(textReader.ReadToEnd()=="snapshot","Open sidecar snapshot remains readable during delete");}
+            Check(!File.Exists(sharePath),"Sidecar deletion completes after snapshot closes");
+            CleanupFixtures();cleaned=true;
             Console.WriteLine($"{count} Windows renderer/document checks passed. Screen/audio capture remains a manual test.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
-        finally{foreach(var media in lifecycleItems)DocumentStore.Delete(media);if(lifecycleRoot!=null&&Directory.Exists(lifecycleRoot))Directory.Delete(lifecycleRoot,true);if(item!=null)DocumentStore.Delete(item);if(originalFile!=null)File.Delete(originalFile);}
+        finally{if(!cleaned)CleanupFixtures();}
     }
 }

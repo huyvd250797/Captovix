@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace Captovix;
 // One overlay and one gesture model for suggested elements and manual regions.
-public sealed class RegionPicker : Window
+public sealed partial class RegionPicker : Window
 {
     internal static CaptureChoice Choice {get;private set;}=CaptureChoice.Photo;
     private sealed class Session : IDisposable
@@ -87,6 +87,7 @@ public sealed class RegionPicker : Window
         public PixelRect Before;
         public CaptureHandle Handle;
         public Native.POINT Start;
+        public QuickCaptureDraft? Quick;
         public bool Locked,Dragging,Smart;public readonly bool RequireEnter;public bool Recording;
         private CaptureGesture? _gesture;
         private bool _querying,_disposed;
@@ -101,8 +102,8 @@ public sealed class RegionPicker : Window
         public Session(IReadOnlyList<DisplayInfo> displays,bool smart,FrozenDesktop? frozen,bool requireEnter){RequireEnter=requireEnter;Displays=displays;Frozen=frozen;Bounds=frozen?.Frame.Bounds??new PixelRect(displays.Min(d=>d.Bounds.X),displays.Min(d=>d.Bounds.Y),displays.Max(d=>d.Bounds.Right)-displays.Min(d=>d.Bounds.X),displays.Max(d=>d.Bounds.Bottom)-displays.Min(d=>d.Bounds.Y));Smart=smart;_status=smart?"Rê chọn khối · Kéo chọn vùng":"Kéo chọn vùng · Esc hủy";if(frozen!=null)_frozenWindows=Task.Run(ReadWindows);_timer.Tick+=async(_,_)=>await Poll();}
         public void StartPolling()=>_timer.Start();
         public void Draw()=>QueueFrame(true);
-        public void Reset(){_pendingProbe?.Cancel();_revision++;_hierarchy=[];Locked=false;_lockedTarget=0;Current=default;Suggestion.Clear();_x=int.MinValue;Draw();}
-        public void ToggleSmart(){Smart=!Smart;Reset();_status=Smart?"Rê chuột chọn khối · Kéo chọn vùng":"Kéo chọn vùng · Esc hủy";}
+        public void Reset(){if(Quick?.HasEdits==true)return;Quick?.Reset();_pendingProbe?.Cancel();_revision++;_hierarchy=[];Locked=false;_lockedTarget=0;Current=default;Suggestion.Clear();_x=int.MinValue;Draw();}
+        public void ToggleSmart(){if(Quick?.HasEdits==true)return;Smart=!Smart;Reset();_status=Smart?"Rê chuột chọn khối · Kéo chọn vùng":"Kéo chọn vùng · Esc hủy";}
         public void Cycle(int wheel){if(Locked||Dragging||!Smart)return;Suggestion.Cycle(wheel);Current=Suggestion.Current?.Bounds??default;Draw();}
         private async Task Poll()
         {
@@ -185,6 +186,7 @@ public sealed class RegionPicker : Window
                 Reset();_status="Cửa sổ đã di chuyển · Chọn lại";Draw();return;
             }
             if(Frozen==null&&!Locked&&Smart&&(_target==0||!Native.GetWindowRect(_target,out var live)||live.Pixels!=_targetBounds)){Reset();return;}
+            if(Quick?.HasEdits==true&&choice!=CaptureChoice.Photo)return;
             Choice=choice;Close(Current);
         }
         public void Close(PixelRect? result){if(_disposed)return;Dispose();Done.TrySetResult(result);}
@@ -205,10 +207,11 @@ public sealed class RegionPicker : Window
     private readonly CaptureMagnifier? _magnifier;
     private PixelRect _toolbarBounds;
     private bool _placing;
-    public static async Task<PixelRect?> PickAsync(IReadOnlyList<DisplayInfo> displays,CancellationToken cancellation=default,bool allowScroll=false,bool smart=false,FrozenDesktop? frozen=null,bool requireEnter=true,bool recording=false)
+    public static async Task<PixelRect?> PickAsync(IReadOnlyList<DisplayInfo> displays,CancellationToken cancellation=default,bool allowScroll=false,bool smart=false,FrozenDesktop? frozen=null,bool requireEnter=true,bool recording=false,QuickCaptureDraft? quick=null,PixelRect? initial=null)
     {
         cancellation.ThrowIfCancellationRequested();if(displays.Count==0)throw new InvalidOperationException("Không tìm thấy màn hình.");
-        Choice=CaptureChoice.Photo;using var session=new Session(displays,smart,frozen,requireEnter){Recording=recording};
+        Choice=CaptureChoice.Photo;using var session=new Session(displays,smart,frozen,requireEnter||(!recording&&quick!=null&&frozen!=null)){Recording=recording,Quick=recording||frozen==null?null:quick};
+        if(initial is {} seed&&CaptureSelection.Valid(seed)){session.Current=seed;session.Locked=CaptureSelection.Valid(session.Current);}
         foreach(var d in displays)session.Windows.Add(new(d,session,allowScroll,smart,recording));
         foreach(var w in session.Windows)w.Show();
         if(Native.GetCursorPos(out var pointer))session.Pointer(pointer);
@@ -237,14 +240,15 @@ public sealed class RegionPicker : Window
         if(allowScroll){Add("ScrollDown","","Chụp cuộn dọc",()=>session.Finish(CaptureChoice.Vertical));Add("ScrollRight","","Chụp cuộn ngang",()=>session.Finish(CaptureChoice.Horizontal));}
         Add("Close","","Hủy · Esc",()=>session.Close(null));
         _shoot=Add(recording?"Record":"Camera",recording?"Quay":session.RequireEnter?"Enter":"Chụp",recording?"Xác nhận vùng quay · Enter":session.RequireEnter?"Chụp ảnh · Enter":"Thả chuột chụp ngay",()=>session.Finish());_shoot.Background=new SolidColorBrush(Color.FromRgb(111,55,220));
+        BuildQuickTools(actions);
         _toolbar.SizeChanged+=(_,_)=>Draw();
         SizeChanged+=(_,_)=>{_shade.Width=_crosshair.Width=ActualWidth;_shade.Height=_crosshair.Height=ActualHeight;Draw();};
         void Position(){var h=new WindowInteropHelper(this).Handle;Native.SetWindowPos(h,-1,display.Bounds.X,display.Bounds.Y,display.Bounds.Width,display.Bounds.Height,0x40);Native.SetWindowDisplayAffinity(h,0x11);}
         SourceInitialized+=(_,_)=>Position();Loaded+=(_,_)=>{Position();Focus();};
-        PreviewKeyDown+=KeyDownOverlay;
-        PreviewMouseLeftButtonDown+=(_,e)=>{if(IsToolbarSource(e.OriginalSource as DependencyObject))return;if(session.KeyboardSelecting){session.KeyboardSelecting=false;session.End();session.Reset();}Native.GetCursorPos(out var p);session.Begin(p,Tolerance);CaptureMouse();e.Handled=true;};
-        MouseMove+=(_,_)=>{Native.GetCursorPos(out var p);session.Pointer(p);if(session.Dragging){session.Move(p,(Keyboard.Modifiers&ModifierKeys.Shift)!=0);return;}Cursor=CursorAt(p);};
-        PreviewMouseLeftButtonUp+=(_,e)=>{if(!session.Dragging)return;Native.GetCursorPos(out var p);session.Move(p,(Keyboard.Modifiers&ModifierKeys.Shift)!=0);session.End();ReleaseMouseCapture();if(!recording&&!session.RequireEnter)session.Finish();e.Handled=true;};
+        PreviewKeyDown+=KeyDownOverlay;LostMouseCapture+=(_,_)=>CancelQuickGesture();
+        PreviewMouseLeftButtonDown+=(_,e)=>{if(IsToolbarSource(e.OriginalSource as DependencyObject))return;if(session.KeyboardSelecting){session.KeyboardSelecting=false;session.End();session.Reset();}Native.GetCursorPos(out var p);if(QuickDown(p)){e.Handled=true;return;}session.Begin(p,Tolerance);CaptureMouse();e.Handled=true;};
+        MouseMove+=(_,_)=>{Native.GetCursorPos(out var p);session.Pointer(p);if(QuickMove(p))return;if(session.Dragging){session.Move(p,(Keyboard.Modifiers&ModifierKeys.Shift)!=0);return;}Cursor=CursorAt(p);};
+        PreviewMouseLeftButtonUp+=(_,e)=>{Native.GetCursorPos(out var p);if(QuickUp(p)){e.Handled=true;return;}if(!session.Dragging)return;session.Move(p,(Keyboard.Modifiers&ModifierKeys.Shift)!=0);session.End();ReleaseMouseCapture();if(!recording&&!session.RequireEnter)session.Finish();e.Handled=true;};
         LostMouseCapture+=(_,_)=>{if(recording&&session.Dragging&&!session.KeyboardSelecting)session.CancelDrag();};
         MouseWheel+=(_,e)=>{e.Handled=true;};MouseRightButtonDown+=(_,_)=>session.Close(null);
     }
@@ -273,7 +277,7 @@ public sealed class RegionPicker : Window
     private Cursor CursorAt(Native.POINT p)=>!_session.Locked?Cursors.Cross:CaptureSelection.Hit(_session.Current,p.X,p.Y,Tolerance) switch{CaptureHandle.Left or CaptureHandle.Right=>Cursors.SizeWE,CaptureHandle.Top or CaptureHandle.Bottom=>Cursors.SizeNS,CaptureHandle.TopLeft or CaptureHandle.BottomRight=>Cursors.SizeNWSE,CaptureHandle.TopRight or CaptureHandle.BottomLeft=>Cursors.SizeNESW,CaptureHandle.Move=>Cursors.SizeAll,_=>Cursors.Cross};
     private void KeyDownOverlay(object? sender,KeyEventArgs e)
     {
-        var s=_session;if(e.Key==Key.M&&_magnifier!=null){s.MagnifierVisible=!s.MagnifierVisible;s.SavePreferences();Native.GetCursorPos(out var point);s.Pointer(point);}else if(e.Key==Key.Escape)s.Close(null);else if(e.Key==Key.H){s.CrosshairVisible=!s.CrosshairVisible;s.SavePreferences();Native.GetCursorPos(out var point);s.Pointer(point);}
+        var s=_session;if(_quickStart!=null&&e.Key!=Key.Escape){e.Handled=true;return;}if(_quickText?.IsKeyboardFocusWithin==true&&e.Key!=Key.Escape){return;}if(s.Quick is {} quick&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)&&(e.Key is Key.Z or Key.Y)){try{if(e.Key==Key.Z)quick.Undo();else quick.Redo();s.Draw();}catch(Exception ex){App.Log(ex);QuickMessage(ex.Message);}e.Handled=true;return;}if(s.Quick?.HasEdits==true&&(e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Tab)){QuickMessage("Undo chú thích trước khi chỉnh vùng.");e.Handled=true;return;}if(e.Key==Key.M&&_magnifier!=null){s.MagnifierVisible=!s.MagnifierVisible;s.SavePreferences();Native.GetCursorPos(out var point);s.Pointer(point);}else if(e.Key==Key.Escape)s.Close(null);else if(e.Key==Key.H){s.CrosshairVisible=!s.CrosshairVisible;s.SavePreferences();Native.GetCursorPos(out var point);s.Pointer(point);}
         else if(e.Key==Key.Space&&!s.Locked){Native.GetCursorPos(out var point);s.Begin(point,Tolerance);s.KeyboardPoint=point;s.KeyboardSelecting=true;}
         else if(e.Key==Key.Enter){if(s.KeyboardSelecting){s.KeyboardSelecting=false;s.End();}s.Finish();}else if(e.Key==Key.Tab){s.Reset();}else if(e.Key==Key.S&&_smart.Visibility==Visibility.Visible){s.ToggleSmart();s.Draw();}
         else if(e.Key is Key.Up or Key.Down or Key.Left or Key.Right){
@@ -287,6 +291,7 @@ public sealed class RegionPicker : Window
         if(_placing||!IsLoaded||!IsVisible||PresentationSource.FromVisual(this)==null)return;_placing=true;
         try{
             var s=_session;var r=s.Current.Intersect(_display.Bounds);var valid=CaptureSelection.Valid(s.Current);
+            DrawQuick(valid);
             _contrast.Visibility=_selection.Visibility=r.IsEmpty?Visibility.Collapsed:Visibility.Visible;
             if(s.Dragging||r.IsEmpty||!s.Locked||!valid)foreach(var h in _handles)h.Visibility=Visibility.Collapsed;
             if(r.IsEmpty)_shade.Reveal(null);else{
@@ -298,7 +303,7 @@ public sealed class RegionPicker : Window
             _label.Text=_recording&&s.Locked?$"Vùng quay · {s.Current.Width} × {s.Current.Height} px":_recording&&valid?"Click để chọn vùng quay":s.Status;_shoot.IsEnabled=valid&&s.Locked;_smart.Opacity=s.Smart?1:.45;
             _toolbar.MaxWidth=Math.Max(80,ActualWidth-8);_label.MaxWidth=Math.Max(60,Math.Min(125,ActualWidth-230));_toolbar.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));var size=_toolbar.DesiredSize;double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
             var screen=_display.Bounds;var anchor=valid?s.Current:new PixelRect(screen.X+screen.Width/2,screen.Bottom,1,1);
-            _toolbarBounds=QuickCaptureLayout.Toolbar(screen,anchor,(int)Math.Ceiling(size.Width*scale),(int)Math.Ceiling(size.Height*scale),cursor.X,cursor.Y);var point=PointFromScreen(new(_toolbarBounds.X,_toolbarBounds.Y));Canvas.SetLeft(_toolbar,point.X);Canvas.SetTop(_toolbar,point.Y);
+            _toolbarBounds=QuickCaptureLayout.Toolbar(screen,anchor,(int)Math.Ceiling(size.Width*scale),(int)Math.Ceiling(size.Height*scale),cursor.X,cursor.Y);if(s.Quick is {} q&&s.Locked)_toolbarBounds=QuickCaptureLayout.Preferred(screen,anchor,_toolbarBounds,q.Options.Position);var point=PointFromScreen(new(_toolbarBounds.X,_toolbarBounds.Y));Canvas.SetLeft(_toolbar,point.X);Canvas.SetTop(_toolbar,point.Y);
         }finally{_placing=false;}
     }
 }

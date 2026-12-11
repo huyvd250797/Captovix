@@ -37,6 +37,7 @@ public partial class MainWindow
     {if(!RequireLicense())return;
         if(_session==null||sender is not Button {CommandParameter:string id,Tag:string command}||Surface.IsInteracting)return;
         EndInlineText(true);var a=_session.Document.Annotations.FirstOrDefault(a=>a.Id==id);if(a==null)return;bool next=command=="Lock"?!a.Locked:!a.Visible;
+        if(command!="Lock"&&!next&&a.IsRedaction&&AppDialog.Show(this,"Ẩn lớp che có thể làm lộ nội dung ảnh gốc khi xuất hoặc copy. Tiếp tục?","Cảnh báo bảo mật",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         _session.Commit();_session.Change(d=>{if(command=="Lock")ObjectControl.Lock(d,[id],next);else ObjectControl.Show(d,[id],next);});Surface.Refresh();SyncProperties();e.Handled=true;
     }
     private void RenameLayer_Click(object sender,RoutedEventArgs e)

@@ -42,7 +42,6 @@ public partial class MainWindow : Window
         IsVisibleChanged+=(_,_)=>QueueStartupConfirmation();
         StateChanged+=(_,_)=>QueueStartupConfirmation();
         WindowPlacement.Attach(this);InitializeComponent();Title=$"Captovix · V{VersionInfo.Current}";InitializeOpacityControls();Activated+=(_,_)=>QueueUpdateNotice();InitializeBrand();InitializeEditor();_store=new();RebuildRecent();MediaList.ItemsSource=_recentItems;
-        CollectionViewSource.GetDefaultView(_recentItems).Filter=o=>{var i=(MediaItem)o;return LibraryMatch(i);};
         _store.Items.CollectionChanged+=(_,_)=>{if(_libraryRefreshHold==0)RebuildRecent();};CountLabel.Text=$"{_recentItems.Count}/{_store.Items.Count}";
         InitializeShell();InitializeLibraryProjects();InitializeComposition();InitializeToolOrder();InitializeIcons();InitializeVideoTools();InitializeVideoAudio();InitializeStudioAccess();InitializeViewerControls();IsVisibleChanged+=(_,_)=>{if(IsVisible&&_fitMode&&_session!=null)Dispatcher.BeginInvoke(FitImage,DispatcherPriority.Loaded);};Loaded+=(_,_)=>Initialize();Closing+=Window_Closing;
         VideoStrip.SeekRequested+=SeekVideoProject;
@@ -62,9 +61,9 @@ public partial class MainWindow : Window
         _micDevice=s.MicDevice;_systemAudioDevice=s.SystemAudioDevice;
         _videoProfile=s.VideoProfile;_highlightRecordingClicks=s.HighlightRecordingClicks;
         _recordingCursor=s.RecordingCursor;CursorToggle.IsChecked=s.Cursor;MicToggle.IsChecked=s.Mic;SystemToggle.IsChecked=s.SystemAudio;HardwareToggle.IsChecked=s.Hardware;
-        DisplayPicker.SelectedItem=_displays.FirstOrDefault(d=>d.Device==s.Display)??_displays.FirstOrDefault();
+        DisplayPicker.SelectedItem=_displays.FirstOrDefault(d=>d.Device==s.Display)??_displays.FirstOrDefault(d=>d.Primary)??_displays.FirstOrDefault();
         _loaded=true;var hwnd=new WindowInteropHelper(this).Handle;HwndSource.FromHwnd(hwnd)?.AddHook(WindowMessage);
-        InitializeCaptureWorkflow();InitializeRetention();
+        InitializeCaptureWorkflow();InitializeRetention();InitializeStorageSchedule();
         if(ReleaseRecoveryState.Startup(App.DataRoot,VersionInfo.Current))SetStatus("Lần cập nhật/khởi động trước chưa hoàn tất. Trợ giúp → Cập nhật & khôi phục dữ liệu để kiểm tra bản sao lưu.");InitializeUpdates();InitializeLicensing();
         if(_store.StartupWarning!=null){(Application.Current as App)?.CloseStartupSplash();AppDialog.Show(this,_store.StartupWarning,"Kiểm tra dữ liệu cũ",MessageBoxButton.OK,MessageBoxImage.Warning);}
         _startupInitialized=true;
@@ -81,7 +80,8 @@ public partial class MainWindow : Window
     private void RefreshSources()
     {
         var device=(DisplayPicker.SelectedItem as DisplayInfo)?.Device;var hwnd=(WindowPicker.SelectedItem as WindowInfo)?.Handle;
-        _displays=Native.Displays();DisplayPicker.ItemsSource=_displays;DisplayPicker.SelectedItem=_displays.FirstOrDefault(d=>d.Device==device)??_displays.FirstOrDefault();
+        _displays=Native.Displays();DisplayPicker.ItemsSource=_displays;DisplayPicker.SelectedItem=_displays.FirstOrDefault(d=>d.Device==device)??_displays.FirstOrDefault(d=>d.Primary)??_displays.FirstOrDefault();
+        if(device!=null&&_displays.All(d=>d.Device!=device))SetStatus("Màn hình đã ngắt kết nối; chuyển về màn hình chính.");
         var windows=Native.Windows(true);WindowPicker.ItemsSource=windows;WindowPicker.SelectedItem=windows.FirstOrDefault(w=>w.Handle==hwnd)??windows.FirstOrDefault();
         DisplaySummary.Text=string.Join("\n\n",_displays.Select(d=>$"{d.Label}\nGốc pixel: {d.Bounds.X}, {d.Bounds.Y}"));
     }
@@ -107,7 +107,7 @@ public partial class MainWindow : Window
         if(!LicenseRuntime.Full){if(video||action is not (PhotoAction.Current or PhotoAction.Region)){RequireLicense();return;}action=PhotoAction.Region;}
         if(_busy||ScreenColorPicker.IsPicking||_updateApplying||!_captureGate.TryEnter())return;
         var previousWindowState=WindowState;var wasVisible=IsVisible;bool success=false,showAfter=video,failed=false;PixelRect? scrollNext=null;bool scrollHorizontal=false;string? finalStatus=null;
-        HybridEvidence? liveHybrid=null;FrozenDesktop? frozen=null;
+        HybridEvidence? liveHybrid=null;FrozenDesktop? frozen=null;QuickCaptureDraft? quick=null;
         DispatcherTimer? sourceWatch=null;
         WindowInfo? window=null;
         RecordingAudioSettings? audioSettings=null;
@@ -125,7 +125,7 @@ public partial class MainWindow : Window
                 SetBusy(true);
             }
             _captureCancellation=new();var cancellation=_captureCancellation.Token;RegisterCaptureEscape();
-            var s=Settings();if(!video){if(action is PhotoAction.Region or PhotoAction.Repeat)s.SourceMode=0;else if(action==PhotoAction.Window)s.SourceMode=1;else if(action==PhotoAction.Display)s.SourceMode=2;else if(action==PhotoAction.Element)s.SourceMode=3;}
+            var historySeed=_quickHistorySeed;_quickHistorySeed=null;var s=Settings();if(!video){if(action is PhotoAction.Region or PhotoAction.Repeat)s.SourceMode=0;else if(action==PhotoAction.Window)s.SourceMode=1;else if(action==PhotoAction.Display)s.SourceMode=2;else if(action==PhotoAction.Element)s.SourceMode=3;}
             if(!video&&s.SourceMode!=1){
                 _trayMenu?.SetCurrentValue(ContextMenu.IsOpenProperty,false);
                 if(s.Delay>0)await CapturePrompts.CountdownAsync(s.Delay,cancellation);
@@ -178,13 +178,17 @@ public partial class MainWindow : Window
             if(frozen==null)await Task.Delay(220,cancellation);
             if(s.SourceMode==3){var chosen=await ElementPicker.PickAsync(_displays,cancellation,frozen,video||_workflow.RequireEnter);if(chosen==null)return;region=chosen.Value;if(RegionPicker.Choice!=CaptureChoice.Photo){scrollNext=region;scrollHorizontal=RegionPicker.Choice==CaptureChoice.Horizontal;return;}}
             else if(s.SourceMode==0){
-                if(action==PhotoAction.Repeat&&CaptureWorkflowStore.CanRepeat(_workflow.LastRegion,WorkflowDisplays()))region=_workflow.LastRegion!.Bounds;
-                else{if(action==PhotoAction.Repeat)_tray?.Notify("Bố trí màn hình/DPI đã thay đổi hoặc chưa có vùng cũ. Hãy chọn vùng mới.");var chosen=await RegionPicker.PickAsync(_displays,cancellation,!video&&captureLicensed,captureLicensed,frozen,video||_workflow.RequireEnter,recording:video);if(chosen==null)return;region=chosen.Value;if(!video&&RegionPicker.Choice!=CaptureChoice.Photo){scrollNext=region;scrollHorizontal=RegionPicker.Choice==CaptureChoice.Horizontal;return;}}
+                if(!video&&captureLicensed&&options.QuickCapture.Enabled&&frozen!=null){quick=new QuickCaptureDraft(options.QuickCapture);if(!quick.Options.RememberStyle){quick.Options.Color="#EF495B";quick.Options.Stroke=4;}}
+                var seed=historySeed??(action==PhotoAction.Repeat&&CaptureWorkflowStore.CanRepeat(_workflow.LastRegion,WorkflowDisplays())?_workflow.LastRegion!.Bounds:(PixelRect?)null);
+                if(historySeed!=null&&!CaptureWorkflowStore.CanRepeat(_workflow.RegionHistory.FirstOrDefault(r=>r.Bounds==historySeed.Value),WorkflowDisplays()))seed=null;
+                if(seed is {} repeat&&quick==null)region=repeat;
+                else{if(action==PhotoAction.Repeat&&seed==null)_tray?.Notify("Bố trí màn hình/DPI đã thay đổi hoặc chưa có vùng cũ. Hãy chọn vùng mới.");var chosen=await RegionPicker.PickAsync(_displays,cancellation,!video&&captureLicensed,captureLicensed,frozen,video||_workflow.RequireEnter,recording:video,quick:quick,initial:seed);if(chosen==null)return;region=chosen.Value;if(!video&&RegionPicker.Choice!=CaptureChoice.Photo){scrollNext=region;scrollHorizontal=RegionPicker.Choice==CaptureChoice.Horizontal;return;}}
             }else if(s.SourceMode==1){
                 window=await CapturePrompts.PickWindowAsync(cancellation,video,WindowPicker.SelectedItem as WindowInfo);
                 if(window==null)return;
                 if(!Native.IsWindow(window.Handle)||Native.IsIconic(window.Handle)||!Native.GetWindowRect(window.Handle,out var wr))throw new InvalidOperationException("Cửa sổ đã đóng hoặc thu nhỏ. Hãy chọn lại.");region=wr.Pixels;
             }
+            if(quick!=null){if(quick.Options.RememberStyle&&!_workflowReadOnly){var style=_workflow.Clone();style.QuickCapture.Color=quick.Options.Color;style.QuickCapture.Stroke=quick.Options.Stroke;try{SaveWorkflow(style);}catch(Exception ex){App.Log(ex);}}if(await CompleteQuickUtility(quick,cancellation)){success=true;showAfter=false;finalStatus=quick.Action==QuickCaptureAction.Privacy?"Đã đóng kiểm tra bảo mật.":quick.Action==QuickCaptureAction.Ocr?"Đã copy văn bản OCR.":"Đã copy mã màu "+quick.ResultText;return;}if(quick.Action!=QuickCaptureAction.Default){showAfter=quick.Action==QuickCaptureAction.Editor;options.AutoCopy=quick.Action==QuickCaptureAction.Copy;}else if(_quickSessionName!=null){showAfter=false;}}
             if(region.IsEmpty)throw new InvalidOperationException("Vùng chọn quá nhỏ.");
             var sourceName=window?.Title??(s.SourceMode==0?$"Vùng chọn · {region}":display.Label);
             if(video)await RecordingCountdown.ShowAsync(region,_displays,cancellation);
@@ -241,13 +245,15 @@ public partial class MainWindow : Window
                     ReleaseCaptureEscape();
                     var barDisplay=_displays.FirstOrDefault(d=>!region.Intersect(d.Bounds).IsEmpty)??display;
                     presenter=new RecordingPresenter(audio!.Clock,region,frame,()=>_bar?.ScreenBounds());
-                    _bar=new(sourceName,()=>_engine.TogglePause(),()=>StopRecording(),barDisplay,audio,presenter);
+                    _bar=new(sourceName,()=>_engine.TogglePause(),()=>StopRecording(),barDisplay,audio,presenter,(system,enabled)=>_engine?.SetAudioSourceEnabled(system,enabled)==true);
                     markerHotkey=Native.RegisterHotKey(new WindowInteropHelper(this).Handle,MarkerHotkeyId,0x4006,0x35);
                     if(!markerHotkey)_bar.ShowAudioWarning("Ctrl+Shift+5 đang được sử dụng. Bấm Đánh dấu trên thanh quay.");
                     if(!presenter.Start())_bar.ShowAudioWarning("Windows chưa cho phép ghi mốc click chuột.");
                     diskWatch=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
                     diskWatch.Tick+=(_,_)=>{
-                        if(!_stopping&&RecordingProfile.AvailableBytes(working) is long free&&free<stopReserve)
+                        long? free=RecordingProfile.AvailableBytes(working);long? written=null;try{if(File.Exists(working))written=new FileInfo(working).Length;}catch(IOException){}catch(UnauthorizedAccessException){}
+                        _bar?.UpdateHealth(free,written,stopReserve,perMinute);
+                        if(!_stopping&&free is long remaining&&remaining<stopReserve)
                             StopRecording("Ổ đĩa sắp hết chỗ. Captovix đã dừng để hoàn tất phần đã ghi.");
                     };
                     diskWatch.Start();
@@ -273,7 +279,7 @@ public partial class MainWindow : Window
                 actual=await _engine.Completion.WaitAsync(video?TimeSpan.FromDays(1):TimeSpan.FromSeconds(20),video?CancellationToken.None:cancellation);
             }
             // Drop the retained desktop before decoding the new library item.
-            frozen?.Dispose();
+            quick?.Reset();frozen?.Dispose();
             clock.Stop();cancellation.ThrowIfCancellationRequested();
             if(!video)PerformanceTimings.Record("capture.photo.encode",clock.Elapsed.TotalMilliseconds);
             if(!File.Exists(actual)||new FileInfo(actual).Length==0)throw new IOException("Engine chưa tạo được file hoàn chỉnh.");
@@ -309,28 +315,30 @@ public partial class MainWindow : Window
             var item=new MediaItem{FilePath=final,Title=(video?"Video ":"Ảnh ")+DateTime.Now.ToString("dd-MM HH:mm:ss"),IsVideo=video,Width=region.Width,Height=region.Height,Source=window?.Title??(s.SourceMode==0?$"Vùng chọn · {region}":s.SourceMode==3?$"Phần tử · {region}":display.Label),Microphone=video&&s.Mic,SystemAudio=video&&s.SystemAudio,MicrophoneName=audioSettings?.Microphone?.Name,SystemAudioName=audioSettings?.System?.Name,Fps=video?s.Fps:0,Seconds=recording?.Duration.TotalSeconds??0};
             if(recording!=null){item.Width=recording.Width;item.Height=recording.Height;item.RecordingCues=presenter?.Finish(recording.Duration,actual);}
             if(capturedImage!=null){item.Width=capturedImage.PixelWidth;item.Height=capturedImage.PixelHeight;item.Capture=new(region.Width,region.Height,item.Width,item.Height,window!=null?"Window capture (native output bounds)":frozen!=null?$"Frozen GDI · {frozen.CapturedAt:O} · physical pixels · SDR8":"GDI BitBlt · physical pixels · SDR8");}
-            if(LicenseRuntime.Full&&capturedImage!=null&&options.PhotoStyle.BorderEnabled){var framed=DocumentStore.Load(item,capturedImage,out _);framed.Change(d=>{d.Appearance.Padding=0;d.Appearance.BorderWidth=options.PhotoStyle.BorderWidth;d.Appearance.BorderColor=options.PhotoStyle.BorderColor;});DocumentStore.Save(item,framed,capturedImage);}
+            if(quick?.HasEdits==true&&!LicenseRuntime.Full)throw new InvalidOperationException("Bản quyền thay đổi; chưa xuất ảnh Quick Capture.");
+            if(LicenseRuntime.Full&&capturedImage!=null&&(options.PhotoStyle.BorderEnabled||quick?.HasEdits==true)){var framed=DocumentStore.Load(item,capturedImage,out _);quick?.Apply(framed);if(options.PhotoStyle.BorderEnabled)framed.Change(d=>{d.Appearance.Padding=0;d.Appearance.BorderWidth=options.PhotoStyle.BorderWidth;d.Appearance.BorderColor=options.PhotoStyle.BorderColor;});DocumentStore.Save(item,framed,capturedImage);}
             if(capturedImage!=null){
                 try{var evidence=frozen?.Hybrid??liveHybrid;var bound=frozen!=null?HybridCapture.CropRetained(evidence,region):evidence?.Nodes.Length>0?HybridCapture.Bind(evidence,region,ImageTransfer.Bgra(capturedImage),item.Width,item.Height,DateTimeOffset.UtcNow):null;
                     if(bound?.Nodes.Length>0){HybridCapture.Save(App.DataRoot,item.Id,final,bound);liveHybrid=bound;}else liveHybrid=null;
                 }catch(Exception ex){App.Log(ex);liveHybrid=null;}
             }
             if(video)_store.CommitRecording(actual,item);
-            else _store.Add(item);
+            else {if(_quickSessionName!=null&&options.QuickCapture.Enabled)item.Collection=_quickSessionName;_store.Add(item);}
             success=true;
             if(!video)PerformanceTimings.Record("capture.photo.saved",Stopwatch.GetElapsedTime(photoStarted).TotalMilliseconds);finalStatus=frozen!=null?$"Đã giữ lúc {frozen.CapturedAt.ToLocalTime():HH:mm:ss.fff} · PNG gốc {item.Width} × {item.Height} px":"● Đã lưu nội dung trên máy.";
             if(!video)finalStatus+=" · "+(liveHybrid?.Status??"Ảnh/OCR");
             else finalStatus=(_recordingInterruption==null?"":_recordingInterruption+" ")+$"Đã lưu video · {item.Width} × {item.Height} px · {recording!.Duration:hh\\:mm\\:ss}";
             if(video&&cameraWarning!=null)finalStatus+=" · "+cameraWarning;
             if(video&&audio is {} savedAudio&&savedAudio.Warnings.Count>0)finalStatus+=" · "+string.Join(" ",savedAudio.Warnings);
-            if(!video&&s.SourceMode==0){_lastRegion=region;var updated=_workflow.Clone();updated.LastRegion=new(region,topology);if(!_workflowReadOnly)try{SaveWorkflow(updated);}catch(Exception ex){App.Log(ex);finalStatus+=" Chưa lưu được vùng chụp lại.";}}
-            if(LicenseRuntime.Full&&!video&&options.AutoCopy)try{var original=capturedImage!;var edits=DocumentStore.Load(item,original,out _);try{ImageTransfer.Copy(EditorRenderer.Render(original,edits.Document));}finally{EditorRenderer.ReleaseImageCaches(original,clearSharedRaster:false);}finalStatus+=" Đã copy ảnh.";}catch(Exception ex){App.Log(ex);finalStatus+=" Clipboard đang bận; ảnh đã được lưu, có thể copy trong Editor.";}
+            if(!video&&s.SourceMode==0){_lastRegion=region;var updated=_workflow.Clone();updated.LastRegion=new(region,topology);updated.RegionHistory=updated.RegionHistory.Where(r=>r!=updated.LastRegion).Prepend(updated.LastRegion).Take(20).ToList();if(!_workflowReadOnly)try{SaveWorkflow(updated);}catch(Exception ex){App.Log(ex);finalStatus+=" Chưa lưu được vùng chụp lại.";}}
+            if(LicenseRuntime.Full&&!video&&options.AutoCopy)try{var original=capturedImage!;var edits=DocumentStore.Load(item,original,out var editWarning);if(editWarning!=null&&quick?.HasEdits==true)throw new InvalidOperationException(editWarning);try{ImageTransfer.Copy(EditorRenderer.Render(original,edits.Document));}finally{EditorRenderer.ReleaseImageCaches(original,clearSharedRaster:false);}finalStatus+=" Đã copy ảnh.";}catch(Exception ex){App.Log(ex);finalStatus+=" Clipboard đang bận; ảnh đã được lưu, có thể copy trong Editor.";}
+            if(!video&&capturedImage!=null&&quick!=null&&(quick.Action is QuickCaptureAction.Save or QuickCaptureAction.Pin)){var edits=DocumentStore.Load(item,capturedImage,out var warning);if(warning!=null)throw new InvalidOperationException(warning);var rendered=EditorRenderer.Render(capturedImage,edits.Document);if(quick.Action==QuickCaptureAction.Save)ExportQuick(rendered);else ShowQuickPin(rendered);}
             if(showAfter){SearchBox.Clear();MediaList.SelectedItem=item;MediaList.ScrollIntoView(item);}
             else{_notificationItem=item.Id;_tray?.Notify(item.Title+" · "+finalStatus+" Nhấp thông báo để mở ảnh.");}
         }catch(OperationCanceledException){finalStatus=video?"Đã hủy quay.":"Đã hủy chụp.";}
         catch(Exception e){failed=true;App.Log(e);if(audio is {} failedAudio&&failedAudio.Warnings.Count>0)_recordingInterruption=string.Join(" ",failedAudio.Warnings);if(video&&window is {} target&&!Native.IsSameWindow(target))_recordingInterruption??="Cửa sổ nguồn đã đóng.";_bar?.Finish();_bar=null;Show();Activate();var hint=e is DllNotFoundException or BadImageFormatException?"\n\nKhông nạp được thư viện native. Chạy Install.cmd để kiểm tra Visual C++ Runtime.":"\n\nChi tiết được lưu tại %LOCALAPPDATA%\\HuyVo\\Captovix\\errors.log.";AppDialog.Show(this,$"Không thể {(video?"quay màn hình":"chụp ảnh")}.\n\n{(video&&_recordingInterruption!=null?_recordingInterruption+" ":"")}{e.Message}{hint}","Captovix",MessageBoxButton.OK,MessageBoxImage.Warning);}
         finally {
-            frozen?.Dispose();
+            quick?.Reset();frozen?.Dispose();
             try{camera?.Dispose();}catch(Exception error){App.Log(error);}
             sourceWatch?.Stop();diskWatch?.Stop();presenter?.Dispose();
             if(markerHotkey)Native.UnregisterHotKey(new WindowInteropHelper(this).Handle,MarkerHotkeyId);
@@ -358,7 +366,7 @@ public partial class MainWindow : Window
     private void Record_Click(object sender,RoutedEventArgs e){QueueCapture(true);}
     private void Refresh_Click(object sender,RoutedEventArgs e){if(!RequireLicense())return;RefreshSources();}
     private void SourceMode_Changed(object sender,SelectionChangedEventArgs e){if(DisplayPicker==null||WindowPicker==null)return;bool window=SourceMode.SelectedIndex==1;DisplayPicker.Visibility=window?Visibility.Collapsed:Visibility.Visible;WindowPicker.Visibility=window?Visibility.Visible:Visibility.Collapsed;}
-    private void Search_Changed(object sender,TextChangedEventArgs e){if(_store!=null)CollectionViewSource.GetDefaultView(_recentItems).Refresh();if(LibrarySearchButton!=null)LibrarySearchButton.SetResourceReference(Control.ForegroundProperty,string.IsNullOrWhiteSpace(SearchBox.Text)?"Text":"AccentText");}
+    private void Search_Changed(object sender,TextChangedEventArgs e){if(_store!=null){if(FlushEdits()&&FlushVideoProject()){var before=Selected;RefreshLibrary();if(before!=null&&Selected==null)MediaList.RaiseEvent(new SelectionChangedEventArgs(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,new[]{before},Array.Empty<MediaItem>()));}}if(LibrarySearchButton!=null)LibrarySearchButton.SetResourceReference(Control.ForegroundProperty,string.IsNullOrWhiteSpace(SearchBox.Text)?"Text":"AccentText");}
     private long _selectionRequest;
     private async void Media_Changed(object sender,SelectionChangedEventArgs e)
     {
@@ -418,7 +426,7 @@ public partial class MainWindow : Window
     private void Copy_Click(object sender,RoutedEventArgs e)
     {if(!RequireLicense())return;
         if(MediaList.IsKeyboardFocusWithin||MediaList.SelectedItems.Count>1){CopyLibrarySelection();return;}
-        if(_session==null||!PrepareCropForExport())return;_session.Commit();
+        if(_session==null||!PrepareCropForExport()||!ConfirmAdaptiveHiddenPrivacy())return;_session.Commit();
         try{ImageTransfer.Copy(Surface.Flatten());FlushEdits(false);SetStatus($"Đã copy {Surface.Layout!.Width} × {Surface.Layout.Height} px · PNG + Bitmap gồm chú thích/crop. App nhận quyết định cách dán."+PrivacyExportStatus());}
         catch(Exception ex){App.Log(ex);AppDialog.Show(this,ex.Message,"Không copy được ảnh");}
     }
@@ -440,7 +448,7 @@ public partial class MainWindow : Window
                 AppDialog.Show(this,"Hãy chọn tên hoặc thư mục xuất khác để giữ nguyên file gốc trong thư viện.","Giữ ảnh/video gốc");
                 return;
             }
-            if(!ReferenceEquals(item,_activeItem)||_session==null||!PrepareCropForExport()||!PrepareEditorSave())return;
+            if(!ReferenceEquals(item,_activeItem)||_session==null||!PrepareCropForExport()||!PrepareEditorSave()||!ConfirmAdaptiveHiddenPrivacy())return;
             var source=Surface.Original;
             if(source==null)return;
             var snapshot=_session.Document.Snapshot();
@@ -511,6 +519,10 @@ public partial class MainWindow : Window
         catch(Exception ex){App.Log(ex);e.Cancel=true;AppDialog.Show(this,"Chưa lưu được cấu hình/thư viện. Hãy kiểm tra thư mục dữ liệu trước khi đóng.\n"+ex.Message,"Captovix");return;}
         if(!_exitRequested&&!_updateApplying&&_workflow.CloseToTray&&_tray?.Ready==true){e.Cancel=true;Hide();_tray.Notify("Captovix đang chạy nền. Nhấp biểu tượng để mở Editor; chọn Thoát để đóng hoàn toàn.");return;}
         _selectionRequest++;_imageLoadGeneration++;_imageLoadCancellation?.Cancel();UnloadEditor();SuspendWorkflow();
+        // Closing must prevent new thumbnail work, while existing physical reads finish
+        // without waiting on a dispatcher that may already be shutting down.
+        var imageRead=_imageReadWork?.ContinueWith(_=>{},CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default)??Task.CompletedTask;
+        _closingReadWork=Task.WhenAll(_store.StopThumbnailWork(),imageRead);
         _viewerIdle.Stop();_retentionTimer.Stop();_updateUiClosed=true;_updateCheckTimer.Stop();_updateCancellation?.Cancel();_saveTimer.Stop();_videoTimer.Stop();CancelVideoPoster();ReleaseCameraPreview();ClearVideoVisuals();ClearVideoAudio();VideoPreview.Close();var hwnd=new WindowInteropHelper(this).Handle;foreach(var i in _hotkeys)Native.UnregisterHotKey(hwnd,i);
     }
 }

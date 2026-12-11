@@ -67,7 +67,7 @@ internal sealed class RecordingProfilePanel : StackPanel
     private void Add(string label,ComboBox field)=>Children.Add(Field(label,field));
     private static StackPanel Field(string label,ComboBox field)
     {
-        var panel=new StackPanel();
+        var panel=new StackPanel{Margin=new Thickness(4,3,4,7)};ProfessionalControls.Field(field);
         panel.Children.Add(new TextBlock{Text=label,Margin=new(4,5,4,0)});
         System.Windows.Automation.AutomationProperties.SetName(field,label);
         panel.Children.Add(field);

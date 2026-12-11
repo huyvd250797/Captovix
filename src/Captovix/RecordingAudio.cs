@@ -32,9 +32,12 @@ internal sealed class RecordingAudio : IDisposable
     internal (bool Enabled,double Level,string? Warning) Meter(bool system)
     {
         foreach(var entry in _inputs)
-            if(entry.System==system)return (true,entry.Input.Level,entry.Input.Warning);
+            if(entry.System==system)return (!entry.Input.Muted,entry.Input.Level,entry.Input.Warning);
         return (false,0,null);
     }
+    internal bool HasSource(bool system)=>_inputs.Any(i=>i.System==system&&i.Input.Warning==null);
+    internal bool IsMuted(bool system)=>_inputs.Any(i=>i.System==system&&i.Input.Muted);
+    internal void SetMuted(bool system,bool muted){foreach(var entry in _inputs)if(entry.System==system)entry.Input.SetMuted(muted);}
     internal IEnumerable<bool> LostSources=>_inputs.Where(i=>i.Input.Warning!=null).Select(i=>i.System);
 
     internal void Start(RecordingAudioSettings settings,string pending)
@@ -85,7 +88,9 @@ internal sealed class AudioInput : IDisposable
     private readonly string _label;
     private long _signalAt;
     private float _peak;
-    private int _closing;
+    private int _closing,_muted;
+    internal bool Muted=>Volatile.Read(ref _muted)!=0;
+    internal void SetMuted(bool muted)=>Volatile.Write(ref _muted,muted?1:0);
     private string? _warning;
     internal string? Warning=>Volatile.Read(ref _warning);
     internal double Level=>RecordingAudioClock.Now-Interlocked.Read(ref _signalAt)>TimeSpan.TicksPerMillisecond*250?0:Volatile.Read(ref _peak);
@@ -147,7 +152,7 @@ internal sealed class AudioInput : IDisposable
     private void OnPacket(ReadOnlySpan<byte> data,AudioClientBufferFlags flags,long devicePosition,long qpcPosition)
     {
         if(Volatile.Read(ref _closing)!=0)return;
-        bool silent=flags.HasFlag(AudioClientBufferFlags.Silent);
+        bool silent=Muted||flags.HasFlag(AudioClientBufferFlags.Silent);
         float peak=0;
         if(!silent)foreach(float sample in MemoryMarshal.Cast<byte,float>(data))
             if(float.IsFinite(sample))peak=Math.Max(peak,Math.Abs(sample));
