@@ -7,6 +7,7 @@ namespace Captovix;
 public partial class MainWindow
 {
     private bool _videoStudio;
+    private bool _videoStudioExiting;
     private (WindowStyle Style,ResizeMode Resize,WindowState State,Rect Bounds)? _videoStudioWindow;
     private (Visibility Visibility,GridLength Width,double Minimum)? _videoInspectorBefore;
 
@@ -14,12 +15,22 @@ public partial class MainWindow
     {
         bool video=_videoItem!=null;
         bool studio=video&&_videoStudio;
+        if(!video||studio)ResetQuickVideo();
+        bool quick=video&&_quickVideo&&!studio;
+        QuickVideoButton.Visibility=video&&!studio?Visibility.Visible:Visibility.Collapsed;
+        QuickVideoButton.Content=quick?"Thoát chỉnh sửa nhanh":"Chỉnh sửa nhanh";
+        QuickVideoPanel.Visibility=quick?Visibility.Visible:Visibility.Collapsed;
+        VideoMusicButton.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
         ImageInspectorHeading.Visibility=video?Visibility.Collapsed:Visibility.Visible;
         VideoTools.Visibility=video?Visibility.Visible:Visibility.Collapsed;
-        VideoMarkTools.Visibility=VideoInspector.Visibility=VideoStudioTimeline.Visibility=VideoStudioCommands.Visibility=
-            studio?Visibility.Visible:Visibility.Collapsed;
+        VideoMarkTools.Visibility=VideoInspector.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
+        VideoStudioTimeline.Visibility=VideoStudioCommands.Visibility=studio||quick?Visibility.Visible:Visibility.Collapsed;
+        VideoAddClipButton.Visibility=VideoSplitButton.Visibility=VideoDeleteClipButton.Visibility=
+            VideoExportButton.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
+        VideoStripScroll.MaxHeight=quick?146:238;
         VideoStudioBack.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
-        VideoStudioButton.Visibility=VideoViewerSeek.Visibility=studio?Visibility.Collapsed:Visibility.Visible;
+        VideoStudioButton.Visibility=studio?Visibility.Collapsed:Visibility.Visible;
+        VideoViewerSeek.Visibility=studio||quick?Visibility.Collapsed:Visibility.Visible;
         MainChrome.Visibility=CaptureActions.Visibility=LibraryPane.Visibility=studio?Visibility.Collapsed:Visibility.Visible;
         if(video){
             _videoInspectorBefore??=(InspectorPane.Visibility,InspectorColumn.Width,InspectorColumn.MinWidth);
@@ -49,9 +60,16 @@ public partial class MainWindow
     private void VideoStudio_Click(object sender,RoutedEventArgs e)
     {
         if(_videoStudio){ExitVideoStudio();return;}
-        if(!RequireLicense()||!VideoCanEdit||_videoFullscreen!=null)return;
+        if(!RequireLicense())return;
+        EnterVideoStudio();
+    }
+
+    private void EnterVideoStudio()
+    {
+        if(!VideoCanEdit||_videoFullscreen!=null||_videoStudio||_videoStudioExiting)return;
         PauseVideoForEditing();
         _videoStudio=true;
+        _videoPosterFailed=false;
         if(_videoDecoderSuspended)OpenVideoMedia();
         else CancelVideoPoster();
         var bounds=RestoreBounds;
@@ -68,9 +86,16 @@ public partial class MainWindow
 
     private void ExitVideoStudio()
     {
-        if(!_videoStudio||_exportInProgress)return;
+        if(!_videoStudio||_exportInProgress||_videoStudioExiting)return;
+        using var measurement=PerformanceTimings.Measure("video.studio.exit");
+        if(!_videoDetaching&&!CommitVideoInlineText())return;
+        _videoStudioExiting=true;
+        try{
+        _videoSeekWork?.Abort();_videoSeekWork=null;_queuedVideoSeek=null;
+        _viewerIdle.Stop();
         PauseVideoForEditing();
         _videoStudio=false;
+        ResetQuickVideo();
         ClearVideoAudio();
         VideoStrip.Show(null,null);
         VideoFavoriteTiles.Children.Clear();
@@ -83,7 +108,7 @@ public partial class MainWindow
         ReleaseCameraPreview();
 
         SetVideoTool(null);
-        ClearVideoTrackSelection();
+        _selectedVideoTrack=null;
         if(_videoStudioWindow is {} saved){
             WindowState=WindowState.Normal;
             WindowStyle=saved.Style;
@@ -95,7 +120,13 @@ public partial class MainWindow
         }
         _videoStudioWindow=null;
         UpdateVideoWorkspace();
-        SuspendVideoDecoder();
+        }finally{_videoStudioExiting=false;}
+        if(_videoDetaching)return;
+        // Release native media synchronously, then render an optional idle poster.
+        // Failure or cancellation of the poster cannot keep either decoder open.
+        if(_timeline!=null)SuspendVideoDecoder();else{ReleaseVideoDecoderForIdle();RefreshVideoControls();}
+        _videoTimer.Interval=TimeSpan.FromMilliseconds(250);
+        if(!_videoProjectDirty)_videoTimer.Stop();
     }
 
     private void InitializeVideoTools()

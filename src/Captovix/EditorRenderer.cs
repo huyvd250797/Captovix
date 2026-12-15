@@ -19,13 +19,21 @@ public static partial class EditorRenderer
     }
     public static AnnotationBox Box(Annotation a){var b=Bounds(a);return ObjectControl.SelectionBounds(new(b.X,b.Y,b.Width,b.Height));}
     public static void Draw(DrawingContext dc,BitmapSource source,EditorDocument doc,IReadOnlySet<string>? draftIds=null,string? editingTextId=null)
+        => DrawScene(dc, source, doc, draftIds, editingTextId, null, 1);
+
+    internal static void DrawMorph(DrawingContext dc, BitmapSource source, EditorDocument doc, Annotation before, double blend)
+        => DrawScene(dc, source, doc, null, null, before, blend);
+
+    private static void DrawScene(DrawingContext dc, BitmapSource source, EditorDocument doc,
+        IReadOnlySet<string>? draftIds, string? editingTextId, Annotation? before, double blend)
     {
         source=RasterPixels.Source(source,doc);var view=doc.Viewport;
         dc.PushClip(new RectangleGeometry(SourceCanvas(doc)));dc.PushClip(new RectangleGeometry(new Rect(view.X,view.Y,view.Width,view.Height)));
         dc.DrawImage(source,new Rect(0,0,doc.OriginalWidth,doc.OriginalHeight));
-        dc.Pop();dc.Pop();if(doc.Appearance.DrawOutsideImage)DrawOverlays(dc,source,doc,draftIds,editingTextId);else{dc.PushClip(new RectangleGeometry(SourceCanvas(doc)));dc.PushClip(new RectangleGeometry(new Rect(view.X,view.Y,view.Width,view.Height)));DrawOverlays(dc,source,doc,draftIds,editingTextId);dc.Pop();dc.Pop();}
+        dc.Pop();dc.Pop();if(doc.Appearance.DrawOutsideImage)DrawOverlays(dc,source,doc,draftIds,editingTextId,before,blend);else{dc.PushClip(new RectangleGeometry(SourceCanvas(doc)));dc.PushClip(new RectangleGeometry(new Rect(view.X,view.Y,view.Width,view.Height)));DrawOverlays(dc,source,doc,draftIds,editingTextId,before,blend);dc.Pop();dc.Pop();}
     }
-    private static void DrawOverlays(DrawingContext dc,BitmapSource source,EditorDocument doc,IReadOnlySet<string>? draftIds=null,string? editingTextId=null)
+    private static void DrawOverlays(DrawingContext dc,BitmapSource source,EditorDocument doc,
+        IReadOnlySet<string>? draftIds=null,string? editingTextId=null,Annotation? before=null,double blend=1)
     {
         dc.PushClip(new RectangleGeometry(new Rect(doc.Viewport.X,doc.Viewport.Y,doc.Viewport.Width,doc.Viewport.Height)));DrawRecoveries(dc,doc);dc.Pop();ConnectorStudio.Resolve(doc);var sourceClip=new RectangleGeometry(SourceCanvas(doc));sourceClip.Freeze();
         if(doc.Recoveries.Count>0&&doc.Annotations.Any(a=>a.Visible&&(a.IsRedaction||a.Kind==AnnotationKind.Magnifier)))source=RecoveredSampling(source,doc);
@@ -33,6 +41,16 @@ public static partial class EditorRenderer
         dc.PushClip(sourceClip);DrawSpotlights(dc,doc);dc.Pop();
         DrawingGroup? protectedSource=doc.Annotations.Any(a=>a.Visible&&a.Kind==AnnotationKind.Magnifier)?ProtectedSource(source,doc,draftIds,sampling):null;
         foreach(var a in doc.Annotations.Where(a=>a.Visible&&!a.IsRedaction&&a.Kind!=AnnotationKind.Spotlight)){
+            if (before != null && a.Id == before.Id)
+            {
+                dc.PushOpacity(1 - blend);
+                DrawAnnotation(dc, CaptionPaint(before,doc));
+                dc.Pop();
+                dc.PushOpacity(blend);
+                DrawAnnotation(dc, CaptionPaint(a,doc));
+                dc.Pop();
+                continue;
+            }
             if(a.Kind==AnnotationKind.Magnifier){dc.PushClip(sourceClip);dc.PushOpacity(a.ObjectOpacity/100);DrawMagnifier(dc,protectedSource!,a);dc.Pop();dc.Pop();}else if(a.Mockup is {RasterBacking:true} or {PreserveRaster:true}&&a.Id!=editingTextId){dc.PushOpacity(a.ObjectOpacity/100);DrawRasterMockup(dc,a,doc);dc.Pop();}else{dc.PushOpacity(a.ObjectOpacity/100);DrawMockupPatch(dc,a);dc.Pop();DrawAnnotation(dc,CaptionPaint(a,doc),a.Id==editingTextId);}
         }
         // Masks cover all annotations. Solid covers always dominate overlapping filters.

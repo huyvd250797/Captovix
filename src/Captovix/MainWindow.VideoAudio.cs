@@ -19,11 +19,13 @@ public partial class MainWindow
     private void InitializeVideoAudio()
     {
         _videoAudioPlayer.MediaOpened+=(_,_)=>{
+            if(_videoAudioDirectory==null||_videoStudioExiting||_videoDetaching)return;
             _videoAudioReady=true;
             VideoAudioStatus.Text="Waveform sẵn sàng";
             if(_videoAudioPendingPlay){_videoAudioPendingPlay=false;ToggleVideoPlayback_Click(this,new());}
         };
         _videoAudioPlayer.MediaFailed+=(_,e)=>{
+            if(_videoAudioDirectory==null||_videoStudioExiting||_videoDetaching)return;
             ClearVideoAudio();
             VideoAudioStatus.Text="Không mở được bản phối";
             SetStatus(e.ErrorException.Message);
@@ -58,7 +60,7 @@ public partial class MainWindow
 
     private async void RequestVideoAudio()
     {
-        if(_timeline?.Project is not {} project||(!_videoAudioPendingPlay&&(!_videoStudio||!VideoAudioInspector.IsExpanded)))return;
+        if(_videoStudioExiting||_videoDetaching||_timeline?.Project is not {} project||(!_videoAudioPendingPlay&&!_quickVideo&&(!_videoStudio||!VideoAudioInspector.IsExpanded)))return;
         if(_videoAudioSnapshot is {} snapshot&&ReferenceEquals(snapshot.Clips,project.Clips)
             &&ReferenceEquals(snapshot.AudioTracks,project.AudioTracks)&&ReferenceEquals(snapshot.AdditionalSources,project.AdditionalSources)
             &&snapshot.SourcePath==project.SourcePath)return;

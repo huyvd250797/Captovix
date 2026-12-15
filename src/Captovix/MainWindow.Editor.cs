@@ -62,6 +62,7 @@ public partial class MainWindow
     }
     private void Session_Changed()
     {
+        RememberCommittedTool();
         SavedLabel.Text="Đang lưu…";SavedLabel.Foreground=Brushes.DarkOrange;
         UndoButton.IsEnabled=_session?.CanUndo==true;RedoButton.IsEnabled=_session?.CanRedo==true;
         Surface.Refresh();SyncProperties();_saveTimer.Stop();_saveTimer.Start();
@@ -128,12 +129,14 @@ public partial class MainWindow
         }catch(OperationCanceledException){}catch(Exception ex){if(!token.IsCancellationRequested&&generation==_imageLoadGeneration&&ReferenceEquals(Selected,item)){App.Log(ex);SetStatus("Không mở được ảnh: "+ex.Message);SavedLabel.Text="Không mở được ảnh";}}
         finally{if(ReferenceEquals(_imageLoadCancellation,cancellation))_imageLoadCancellation=null;cancellation.Dispose();}
     }
-    private void SelectTool(EditorTool tool)
+    // Stable editor/test contract. User morphing uses the separate core path.
+    private void SelectTool(EditorTool tool)=>SelectToolCore(tool,false);
+    private void SelectToolCore(EditorTool tool,bool preserveSelection)
     {
-        if(Surface==null)return;FlushAutoProperties();EndInlineText(true);Surface.CancelInteraction();RememberAdaptiveTool(tool);
+        if(Surface==null)return;FlushAutoProperties();EndInlineText(true);Surface.CancelInteraction();if(!preserveSelection&&!_morphApplying&&Surface.SelectedIds.Count==1&&Surface.Selected is {} used)_toolRecall.Remember(used);RememberAdaptiveTool(tool);
         if(Surface.Tool==EditorTool.Crop&&tool!=EditorTool.Crop)Surface.ClearCropDraft();
-        if(tool is not (EditorTool.Select or EditorTool.Crop))Surface.SelectIds([]);
-        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;ApplyLatestSavedStyle(tool);RestoreAdaptiveTool(tool);if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
+        if(!preserveSelection&&tool is not (EditorTool.Select or EditorTool.Crop))Surface.SelectIds([]);
+        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;if(!preserveSelection){ApplyLatestSavedStyle(tool);RestoreAdaptiveTool(tool);}if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
         foreach(var button in ToolBox.Children.OfType<Button>()){
             var selected=button.Tag?.ToString()==tool.ToString()||button.Tag?.ToString()=="PixelRectangle"&&Surface.IsPixelTool;button.SetResourceReference(Control.BackgroundProperty,selected?"Accent":"Surface");button.SetResourceReference(Control.ForegroundProperty,selected?"OnAccent":"Text");
         }
@@ -155,7 +158,7 @@ public partial class MainWindow
             EditorTool.Blur or EditorTool.Pixelate=>"Kéo vùng cần xử lý • Khi kéo vùng tạm che kín; thả chuột để áp dụng • Chỉnh mức xử lý bên phải.",
             EditorTool.Cover=>"Kéo vùng để che kín bằng màu đang chọn • Xuất PNG/JPEG để chia sẻ ảnh đã che.",_=>"Kéo vùng trống để vẽ • Bấm đối tượng để sửa • Alt+kéo vẽ chồng."};
     }
-    private void Tool_Click(object sender,RoutedEventArgs e){if(!RequireLicense())return;if(sender is Button {Tag:string tool}){_session?.Commit();SelectTool(Enum.Parse<EditorTool>(tool));Surface.Focus();}}
+    private void Tool_Click(object sender,RoutedEventArgs e){if(!RequireLicense())return;if(sender is Button {Tag:string tool}){_session?.Commit();SelectUserTool(Enum.Parse<EditorTool>(tool));Surface.Focus();}}
     private void SyncProperties()
     {
         if(!_editorReady||_syncProperties||_autoApplying)return;_syncProperties=true;

@@ -10,6 +10,8 @@ public partial class MainWindow
     private void Sidebar_Resized(object sender,System.Windows.Controls.Primitives.DragCompletedEventArgs e){if(!_libraryBottom)_libraryWidth=LibraryColumn.ActualWidth;else _filmstripHeight=FilmstripRow.ActualHeight;if(InspectorPane.Visibility==Visibility.Visible)_inspectorWidth=InspectorColumn.ActualWidth;SaveLibraryLayout();if(_session!=null){_fitMode=true;_actualPixels=false;FitImage();}}
     private readonly System.Collections.Generic.Dictionary<Button,object> _libraryLabels=new();
     private Style? _mediaCardStyle;
+    private bool? _appliedLibraryOrientation;
+    private double _appliedLibraryCardWidth=double.NaN;
     private Window? _settingsDialog;
     private void InitializeShell()
     {
@@ -37,10 +39,19 @@ public partial class MainWindow
         LibraryFooterRow.Height=double.NaN;LibraryFooterRow.Width=_libraryBottom?34:double.NaN;LibraryFooterRow.Orientation=_libraryBottom?Orientation.Vertical:Orientation.Horizontal;
         DockPanel.SetDock(LibraryHeader,Dock.Top);LibraryHeader.Width=double.NaN;LibraryHeader.Visibility=_libraryBottom?Visibility.Collapsed:Visibility.Visible;
         VirtualizingPanel.SetScrollUnit(MediaList,ScrollUnit.Pixel);
-        var factory=new FrameworkElementFactory(typeof(VirtualizingStackPanel));factory.SetValue(VirtualizingPanel.ScrollUnitProperty,ScrollUnit.Pixel);factory.SetValue(VirtualizingStackPanel.OrientationProperty,_libraryBottom?Orientation.Horizontal:Orientation.Vertical);MediaList.ItemsPanel=new ItemsPanelTemplate(factory);
-        _mediaCardStyle??=MediaList.ItemContainerStyle;var style=new Style(typeof(ListBoxItem),_mediaCardStyle);style.Setters.Add(new Setter(FrameworkElement.WidthProperty,_libraryBottom?Math.Clamp((_filmstripHeight-36)*1.4,85,250):double.NaN));MediaList.ItemContainerStyle=style;
+        bool orientationChanged=_appliedLibraryOrientation!=_libraryBottom;
+        double cardWidth=_libraryBottom?Math.Clamp((_filmstripHeight-36)*1.4,85,250):double.NaN;
+        bool cardChanged=orientationChanged||!_appliedLibraryCardWidth.Equals(cardWidth);
+        if(orientationChanged){
+            var factory=new FrameworkElementFactory(typeof(VirtualizingStackPanel));factory.SetValue(VirtualizingPanel.ScrollUnitProperty,ScrollUnit.Pixel);factory.SetValue(VirtualizingStackPanel.OrientationProperty,_libraryBottom?Orientation.Horizontal:Orientation.Vertical);MediaList.ItemsPanel=new ItemsPanelTemplate(factory);
+            _appliedLibraryOrientation=_libraryBottom;
+        }
+        if(cardChanged){
+            _mediaCardStyle??=MediaList.ItemContainerStyle;var style=new Style(typeof(ListBoxItem),_mediaCardStyle);style.Setters.Add(new Setter(FrameworkElement.WidthProperty,cardWidth));MediaList.ItemContainerStyle=style;
+            _appliedLibraryCardWidth=cardWidth;
+        }
         ScrollViewer.SetHorizontalScrollBarVisibility(MediaList,_libraryBottom?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled);ScrollViewer.SetVerticalScrollBarVisibility(MediaList,_libraryBottom?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto);
-        Dispatcher.BeginInvoke(()=>{if(_fitMode&&_session!=null)FitImage();if(Selected!=null)MediaList.ScrollIntoView(Selected);});
+        if(orientationChanged||cardChanged)Dispatcher.BeginInvoke(()=>{if(_fitMode&&_session!=null)FitImage();if(Selected!=null)MediaList.ScrollIntoView(Selected);});
     }
     private void LibraryLayout_Click(object sender,RoutedEventArgs e){if(!RequireLicense())return;_libraryBottom=(sender as MenuItem)?.Tag?.ToString()=="Bottom";SaveLibraryLayout();}
     private void ToggleLibrary_Click(object sender,RoutedEventArgs e){if(!RequireLicense())return;_libraryBottom=!_libraryBottom;SaveLibraryLayout();}
@@ -60,16 +71,27 @@ public partial class MainWindow
         var close=new Button{Content="Đóng",MinWidth=88,Height=36,Padding=new Thickness(12,4,12,4)};close.Click+=(_,_)=>dialog.Close();DockPanel.SetDock(close,Dock.Right);footer.Children.Add(close);
         var note=new TextBlock{Text="Lưu thay đổi bằng nút Lưu của từng nhóm thiết lập.",TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};note.SetResourceReference(TextBlock.ForegroundProperty,"Muted");footer.Children.Add(note);
         var layout=new Grid();layout.ColumnDefinitions.Add(new(){Width=new(210)});layout.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});shell.Children.Add(layout);
-        var nav=new DockPanel{Margin=new Thickness(0,0,12,0)};layout.Children.Add(nav);var search=new TextBox{ToolTip="Tìm nhóm hoặc nội dung cài đặt"};var searchLabel=new TextBlock{Text="TÌM CÀI ĐẶT",FontSize=11,Margin=new Thickness(2,0,0,6)};searchLabel.SetResourceReference(TextBlock.ForegroundProperty,"Muted");DockPanel.SetDock(searchLabel,Dock.Top);nav.Children.Add(searchLabel);ProfessionalControls.Field(search);search.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(search,Dock.Top);nav.Children.Add(search);
-        var navList=new StackPanel();nav.Children.Add(new ScrollViewer{Content=navList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        var nav=new DockPanel{Margin=new Thickness(0,0,12,0)};layout.Children.Add(nav);var search=new TextBox{ToolTip="Tìm nhóm hoặc nội dung cài đặt"};var searchLabel=new TextBlock{Text="TÌM CÀI ĐẶT",FontSize=11,Margin=new Thickness(2,0,0,6)};searchLabel.SetResourceReference(TextBlock.ForegroundProperty,"Muted");DockPanel.SetDock(searchLabel,Dock.Top);nav.Children.Add(searchLabel);ProfessionalControls.Field(search);search.SetResourceReference(StyleProperty,"SettingsTextField");search.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(search,Dock.Top);nav.Children.Add(search);
+        var navList=new StackPanel();
+        var noResults=new TextBlock{Text="Không tìm thấy nhóm phù hợp.",TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed,Margin=new Thickness(4,8,4,4)};
+        noResults.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
+        nav.Children.Add(new ScrollViewer{Content=navList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var host=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};Grid.SetColumn(host,1);layout.Children.Add(host);
         var views=new Dictionary<string,FrameworkElement>{{"Capture",CaptureSettingsView},{"Hotkeys",HotkeysSettingsView},{"Updates",UpdatesExpander},{"Metadata",MetadataSettingsView}};
         views["Appearance"]=BuildAppearanceSettings();views["Storage"]=BuildStorageSettings();
         var entries=new[]{("Capture","Chụp & quay","Camera"),("Appearance","Giao diện","Layout"),("Hotkeys","Phím tắt & chạy nền","Settings"),("Storage","Dung lượng & bộ nhớ","Folder"),("Metadata","Thông tin ảnh / video","ImageLayer"),("Updates","Cập nhật ứng dụng","Refresh")};
         var buttons=new Dictionary<string,Button>();FrameworkElement? mounted=null;
         void Show(string key){if(!LicenseRuntime.Full&&key!="Updates"){RequireLicense();return;}if(mounted!=null){if(host.Content is ScrollViewer previous)previous.Content=null;host.Content=null;if(mounted!=views["Appearance"]&&mounted!=views["Storage"])SettingsStaging.Children.Add(mounted);}mounted=views[key];SettingsStaging.Children.Remove(mounted);if(mounted is Expander ex)ex.IsExpanded=true;ProfessionalControls.NormalizeSettings(mounted);host.Content=key=="Appearance"?mounted:new ScrollViewer{Content=mounted,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};foreach(var kv in buttons){kv.Value.SetResourceReference(Control.BackgroundProperty,kv.Key==key?"Soft":"Surface");kv.Value.SetResourceReference(Control.ForegroundProperty,kv.Key==key?"AccentText":"Text");}}
-        foreach(var entry in entries){var key=entry.Item1;var b=new Button{Content=entry.Item2,Height=38,MinHeight=38,Margin=new Thickness(0,0,0,5),Padding=new Thickness(10,4,10,4),HorizontalContentAlignment=HorizontalAlignment.Stretch};var border=new FrameworkElementFactory(typeof(Border));border.SetValue(Border.CornerRadiusProperty,new CornerRadius(6));border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));border.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));var presenter=new FrameworkElementFactory(typeof(ContentPresenter));presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(presenter);b.Template=new ControlTemplate(typeof(Button)){VisualTree=border};b.Click+=(_,_)=>Show(key);buttons.Add(key,b);navList.Children.Add(b);}
-        search.TextChanged+=(_,_)=>{var q=SmartLibraryQuery.Normalize(search.Text);foreach(var entry in entries){var key=entry.Item1;var text=entry.Item2+" "+string.Join(" ",ProfessionalControls.Logical(views[key]).Select(x=>x switch{TextBlock tb=>tb.Text,ContentControl c when c.Content is string label=>label,_=>""}));buttons[key].Visibility=SmartLibraryQuery.Normalize(text).Contains(q)?Visibility.Visible:Visibility.Collapsed;}};
+        foreach(var entry in entries){var key=entry.Item1;var b=new Button{Content=entry.Item2,Height=38,MinHeight=38,Margin=new Thickness(0,0,0,5),Padding=new Thickness(10,4,10,4),HorizontalContentAlignment=HorizontalAlignment.Stretch};var border=new FrameworkElementFactory(typeof(Border));border.SetValue(Border.CornerRadiusProperty,new CornerRadius(6));border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));border.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));var presenter=new FrameworkElementFactory(typeof(ContentPresenter));presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(presenter);var template=new ControlTemplate(typeof(Button)){VisualTree=border};
+            var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
+            focus.Setters.Add(new Setter(Control.BorderBrushProperty,new DynamicResourceExtension("AccentText")));
+            focus.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(1)));
+            border.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));
+            border.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));
+            template.Triggers.Add(focus);b.Template=template;b.Click+=(_,_)=>Show(key);buttons.Add(key,b);navList.Children.Add(b);}
+        navList.Children.Add(noResults);
+        search.TextChanged+=(_,_)=>{var q=SmartLibraryQuery.Normalize(search.Text);foreach(var entry in entries){var key=entry.Item1;var text=entry.Item2+" "+string.Join(" ",ProfessionalControls.Logical(views[key]).Select(x=>x switch{TextBlock tb=>tb.Text,ContentControl c when c.Content is string label=>label,_=>""}));buttons[key].Visibility=SmartLibraryQuery.Normalize(text).Contains(q)?Visibility.Visible:Visibility.Collapsed;}
+            noResults.Visibility=buttons.Values.Any(button=>button.Visibility==Visibility.Visible)?Visibility.Collapsed:Visibility.Visible;};
         Show(views.ContainsKey(selected)?selected:"Capture");
         dialog.Closing+=(_,_)=>{AppearanceManager.DiscardPreview();FlushAutoProperties();if(mounted!=null){if(host.Content is ScrollViewer scroll)scroll.Content=null;host.Content=null;if(mounted!=views["Appearance"]&&mounted!=views["Storage"])SettingsStaging.Children.Add(mounted);mounted=null;}_settingsDialog=null;Dispatcher.BeginInvoke(RenderUpdateUi);};dialog.ShowDialog();
     }

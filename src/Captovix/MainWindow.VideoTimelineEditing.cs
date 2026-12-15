@@ -14,6 +14,7 @@ public partial class MainWindow
     private bool _addingVideoClips;
     private void PauseVideoForEditing()
     {
+        ClearQuickTrimPreview();
         _resumeAfterVideoOpen=false;
         if(!_playing)return;
         if(_videoReady&&_holdClock==null&&_timeline is {} timeline)timeline.Track(timeline.Project.SelectedClip,VideoPreview.Position);
@@ -33,6 +34,7 @@ public partial class MainWindow
     private void MoveVideoClip(int from,int insertion)
     {
         if(!RequireLicense()||!VideoCanEdit||_timeline is not {} timeline)return;
+        if(!QuickTimingAllowed())return;
         PauseVideoForEditing();
         _selectedVideoTrack=null;
         if(timeline.Move(from,insertion))CommitVideoEdit();
@@ -69,7 +71,8 @@ public partial class MainWindow
         var modifiers=Keyboard.Modifiers;
         if(modifiers==ModifierKeys.None&&e.Key==Key.F11&&(_videoReady||_videoDecoderSuspended))VideoFullscreen_Click(this,e);
         else if(modifiers==ModifierKeys.None&&e.Key==Key.Space){ToggleVideoPlayback_Click(this,e);}
-        else if(!_videoStudio)return false;
+        else if(!_videoStudio&&!_quickVideo)return false;
+        else if(_quickVideo&&HandleQuickVideoKey(e))return true;
         else if(modifiers==ModifierKeys.Control&&e.Key==Key.Z)ExecuteVideoEdit("undo");
         else if(modifiers==ModifierKeys.Control&&e.Key==Key.Y||modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.Z)ExecuteVideoEdit("redo");
         else if(modifiers==ModifierKeys.None&&e.Key==Key.Delete)ExecuteVideoEdit("delete");
@@ -92,6 +95,7 @@ public partial class MainWindow
         if(VideoStrip==null)return;
         if(e.ViewportWidthChange!=0)UpdateVideoZoom();
         VideoStrip.RefreshScroll();
+        if(_quickVideo && (e.HorizontalChange != 0 || e.ViewportWidthChange != 0 || e.ExtentWidthChange != 0)) QuickFilmScroll();
     }
 
     private void VideoStrip_SizeChanged(object sender,SizeChangedEventArgs e)=>UpdateVideoZoom();
@@ -121,6 +125,7 @@ public partial class MainWindow
     {
         if(_videoFullscreen is {} active){active.Close();return;}
         if(!VideoCanEdit||(!_videoReady&&!_videoDecoderSuspended))return;
+        if(_videoPosterWork!=null&&!_videoDecoderSuspended)CancelVideoPoster();
         SetVideoTool(null);
         ClearVideoTrackSelection();
         var window=new Window{

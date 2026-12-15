@@ -67,6 +67,7 @@ public sealed partial class EditorSurface : FrameworkElement
     public long SceneBuilds {get;private set;}
     public void Load(BitmapSource? source,EditorSession? session)
     {
+        StopMorphPreview();
         if(Session!=null){Session.BeforeCommit=null;Session.BeforeCommitSnapshot=null;}if(source==null||Original!=null||Session!=null)EditorRenderer.ReleaseImageCaches(Original);_sceneDrawing=null;_primaryObject=null;_primaryDocument=null;_primaryObjectId=null;CancelInteraction();InlineEditingId=null;_hoveredId=null;ToolTip=null;ContextSourcePoint=null;PixelRegion=null;CropDraft=null;Original=source;Session=session;GroupScope=null;if(source!=null&&session!=null)session.BeforeCommitSnapshot=(before,doc)=>{if(before.HasRecovery||doc.Recoveries.Count>0||doc.Annotations.Any(a=>a.Mockup!=null))BackgroundRecovery.Finalize(before.Restore(),doc,PrepareRecovery);};_primaryObject=null;_primaryDocument=null;_primaryObjectId=null;_selected.Clear();_primary=null;Refresh();SelectionChanged?.Invoke();CropDraftChanged?.Invoke();
     }
     public void SetZoom(double zoom)
@@ -113,6 +114,7 @@ public sealed partial class EditorSurface : FrameworkElement
         dc.PushClip(new RectangleGeometry(Dragging||InlineEditingId!=null?new Rect(-WorkspacePad/Zoom,-WorkspacePad/Zoom,layout.Width+2*WorkspacePad/Zoom,layout.Height+2*WorkspacePad/Zoom):EditorRenderer.OutputClip(layout,Session.Document.Appearance)));dc.PushTransform(new MatrixTransform(EditorRenderer.LayoutMatrix(layout)));
         var drafts=_action is DragAction.Create or DragAction.Move or DragAction.CalloutBodyMove or DragAction.AddCalloutPointer or DragAction.Resize or DragAction.Rotate?_selected:null;
         if(Dragging||InlineEditingId!=null){_sceneDrawing=null;EditorRenderer.Draw(dc,Original,Session.Document,drafts,InlineEditingId);}
+        else if (CurrentMorph() is {} morph) EditorRenderer.DrawMorph(dc, Original, Session.Document, morph.Before, morph.Blend);
         else{if(_sceneDrawing==null){var drawing=new DrawingGroup();using(var context=drawing.Open())EditorRenderer.Draw(context,Original,Session.Document);if(drawing.CanFreeze)drawing.Freeze();_sceneDrawing=drawing;SceneBuilds++;}dc.DrawDrawing(_sceneDrawing);}DrawHover(dc);
         if(_selected.Count>0){
             if(_selected.Count>1)foreach(var a in Session.Document.Annotations.Where(a=>_selected.Contains(a.Id)))dc.DrawRectangle(null,new Pen(Brushes.DodgerBlue,.7/InteractionScale),EditorRenderer.Bounds(a));

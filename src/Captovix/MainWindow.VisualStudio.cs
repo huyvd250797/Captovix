@@ -68,7 +68,10 @@ public partial class MainWindow
     private void ChooseStyle(Annotation style)
     {
         if(!ShapeStudio.IsClosed(style.Kind)&&!ShapeStudio.IsLine(style.Kind)&&style.Kind!=AnnotationKind.Callout){ChooseOtherFavorite(style);return;}
-        var next=style.Copy();Surface.ShapeDefaults=next.Copy();Surface.ShapeKind=ShapeStudio.IsClosed(next.Kind)?next.Kind:Surface.ShapeKind;Surface.InkColor=next.Color;Surface.StrokeSize=next.Stroke;Surface.ArrowRoute=next.Route;
+        var next=style.Copy();
+        var targetTool=next.Kind==AnnotationKind.Callout?EditorTool.Callout:ShapeStudio.IsClosed(next.Kind)?EditorTool.Shape:next.Kind==AnnotationKind.Line?EditorTool.Line:EditorTool.Arrow;
+        if(TryMorphUserTool(targetTool,next.Kind,next))return;
+        Surface.ShapeDefaults=next.Copy();Surface.ShapeKind=ShapeStudio.IsClosed(next.Kind)?next.Kind:Surface.ShapeKind;Surface.InkColor=next.Color;Surface.StrokeSize=next.Stroke;Surface.ArrowRoute=next.Route;
         bool Compatible(Annotation a)=>a.Mockup==null&&((ShapeStudio.IsClosed(a.Kind)&&ShapeStudio.IsClosed(next.Kind))||(ShapeStudio.IsLine(a.Kind)&&ShapeStudio.IsLine(next.Kind))||(a.Kind==AnnotationKind.Callout&&next.Kind==AnnotationKind.Callout));
         var ids=Surface.SelectedIds.ToArray();var primary=Surface.Selected?.Id;
         bool retain=ids.Length>0&&_session!=null&&_session.Document.Annotations.Where(a=>ids.Contains(a.Id)).All(Compatible);
@@ -76,6 +79,7 @@ public partial class MainWindow
         if(retain)ChangeSelected(a=>{if(!Compatible(a))return;a.ObjectOpacity=next.ObjectOpacity;if(a.Kind==AnnotationKind.Callout){TextStudio.CopyStyle(next,a);ShapeStudio.CopyStyle(next,a);a.Color=next.Color;a.Stroke=next.Stroke;a.FontSize=next.FontSize;if(_session!=null)EditorRenderer.FitText(a,Surface.EditingBounds,true);return;}a.Kind=next.Kind;if(ShapeStudio.IsLine(a.Kind)){a.Route=next.Route;a.Control=null;}a.Color=next.Color;a.Stroke=next.Stroke;ShapeStudio.CopyStyle(next,a);});
         _skipSavedStyle=true;try{SelectTool(next.Kind==AnnotationKind.Callout?EditorTool.Callout:ShapeStudio.IsClosed(next.Kind)?EditorTool.Shape:EditorTool.Arrow);}finally{_skipSavedStyle=false;}
         if(retain)Surface.SelectIds(ids,primary);
+        if(Surface.Selected is {} actual)_toolRecall.Remember(actual);else _toolRecall.Remember(next);
         Surface.Refresh();SyncProperties();
     }
     private void ApplyObjectShadow()

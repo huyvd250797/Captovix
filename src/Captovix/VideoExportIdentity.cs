@@ -10,15 +10,29 @@ internal static class VideoExportIdentity
         RecordingContainer.Verify(temporary);
     }
     internal static bool CanCopy(VideoProject project,IReadOnlyList<VideoRange> ranges){
-        if(ranges.Count==0||project.Canvas!=VideoCanvasLayout.Default||project.Tracks.Length>0||VideoAudioPlan.NeedsMix(project)
-            ||project.Cameras.Values.Any(camera=>camera.Visible)||project.ShowCues&&project.Cues.Any(cue=>cue.Kind!="marker"))return false;
+        return HasUnmodifiedStreams(project,ranges) && CoversWholeSource(project,ranges);
+    }
+    internal static bool CoversWholeSource(VideoProject project,IReadOnlyList<VideoRange> ranges)
+    {
+        if(ranges.Count==0)return false;
         int source=ranges[0].SourceIndex;
         if(ranges[0].Start!=TimeSpan.Zero||ranges[^1].End!=project.Input(source).Duration)return false;
         for(int i=0;i<ranges.Count;i++){
-            var clip=ranges[i];var timing=clip.Timing;
-            if(clip.SourceIndex!=source||clip.Layout is {} layout&&layout!=VideoClipLayout.Default||timing.ChangesAudio||timing.Keys.Length>0||timing.FadeIn!=0||timing.FadeOut!=0)return false;
+            var clip=ranges[i];
+            if(clip.SourceIndex!=source)return false;
             if(i>0&&ranges[i-1].End!=clip.Start)return false;
         }
         return true;
+    }
+    internal static bool HasUnmodifiedStreams(VideoProject project,IReadOnlyList<VideoRange> ranges)
+    {
+        return !VideoAudioPlan.NeedsMix(project) && HasUnmodifiedPicture(project,ranges);
+    }
+    internal static bool HasUnmodifiedPicture(VideoProject project,IReadOnlyList<VideoRange> ranges)
+    {
+        if(ranges.Count==0||project.Canvas!=VideoCanvasLayout.Default||project.Tracks.Length>0
+            ||project.Cameras.Values.Any(camera=>camera.Visible)||project.ShowCues&&project.Cues.Any(cue=>cue.Kind!="marker"))return false;
+        return ranges.All(clip => (clip.Layout == null || clip.Layout == VideoClipLayout.Default)
+            && !clip.Timing.ChangesAudio && clip.Timing.Keys.Length == 0 && clip.Timing.FadeIn == 0 && clip.Timing.FadeOut == 0);
     }
 }

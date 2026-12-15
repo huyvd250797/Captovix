@@ -129,6 +129,8 @@ internal static class Program
             Check(window.WindowState==WindowState.Maximized,"Editor starts maximized");
             Check(window.Title.Contains("Captovix")&&window.Title.Contains("V"+VersionInfo.Current),"Window identity matches the app version");
             var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var selectContract=typeof(MainWindow).GetMethod("SelectTool",flags);
+            Check(selectContract!=null&&selectContract.ReturnType==typeof(void)&&selectContract.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(EditorTool)}),"SelectTool keeps the legacy one-argument runtime contract");
             object? Invoke(string name,params object[] values)=>typeof(MainWindow).GetMethod(name,flags)!.Invoke(window,values);
             // Regression: real constructor above must survive XAML SelectionChanged.
             var ready=typeof(MainWindow).GetField("_editorReady",flags)!;

@@ -1,3 +1,32 @@
+# Captovix V1.78.3 — Smart Tool Recall & Studio Resource Recovery
+
+- Baseline: V1.78.2 Source BuildFix supplied by the user. Recall uses the object's own prior destination style, then last-used destination variant and formatting (without copying another object's text or geometry), then source-compatible defaults. An explicit style choice overrides recall. Toolbar, hotkeys, Studio menu and style tiles share the selection-preserving path. No preset overwrite; session-local recall.
+- Studio exit releases native video and camera sources before requesting an optional static poster. Poster failure never reopens them. Idle effects sample a frozen poster rather than a live player; unavailable privacy sampling is covered. Reopen native media on explicit playback, seek or Studio entry. Preserve project save behavior.
+- Adds real WPF image/MP4/camera lifecycle and common command-path regression to the existing 26 candidate suites. Windows compile, actual playback, UI and performance measurements remain unverified locally. See docs/V1.78.3-VALIDATION.md.
+
+# Captovix V1.78.2 — Smart Object Memory & Studio Performance
+
+- Smart Object Memory: nhớ riêng kiểu, màu, nền, viền, opacity, bóng, font và chữ của mỗi loại trên cùng một đối tượng; lần đầu kế thừa, lần sau khôi phục. Vị trí/kích thước hiện tại được giữ, bộ nhớ style chỉ trong phiên và Undo/Redo; không ghi vào preset hoặc sidecar.
+- Studio Exit: khóa redraw trong chuyển trạng thái, ngăn camera/audio mở lại, bỏ seek đang chờ, tạo poster tối đa 1080p và giải mã trên STA nền; không chạy poster khi detach. Giữ bản xem trước có hiệu ứng.
+- Tự lưu dự án nền một writer; thao tác đóng/chuyển dự án vẫn đợi ghi xong để bảo toàn dữ liệu. Tái sử dụng layout ảo hóa thư viện.
+- Giữ 26 Candidate Regression và Publish/Recovery gates; bổ sung ca kiểm thử trong QuickVideoEditorWindowsChecks. Chưa xác nhận runtime Windows. Xem docs/V1.78.2-VALIDATION.md.
+
+# Captovix V1.78.1 — Quick Video Editor Completion & Polish
+
+- Không gian chỉnh nhanh có filmstrip theo vùng nhìn, khung xem trước khi rê, tự cuộn khi phát và bắt dính vạch tua với mép clip hoặc mốc.
+- Phát thử vùng cắt, tua khung theo timestamp VFR, kéo crop trên preview, thêm canvas 4:3 và lật ngang.
+- Lưu khung PNG, sao chép vào Clipboard hoặc thêm vào Thư viện. Khung có hiệu ứng đi qua engine dựng đoạn.
+- Xuất MP4 tự chọn giữa sao chép nguyên tệp, sao chép luồng hoặc dựng lại. Có ước tính dung lượng, ETA và tốc độ xử lý.
+- Morph có chuyển tiếp theo thiết lập Windows và nhớ hình học theo loại đối tượng trong tài liệu. Settings đồng bộ trường, viền focus và trạng thái tìm kiếm rỗng.
+- Bản source candidate. Xem `docs/V1.78.1-VALIDATION.md` để biết kết quả kiểm tra và các bước nghiệm thu Windows còn lại.
+
+# Captovix V1.78.0 — Quick Video Editor
+
+- Baseline V1.77.0 (user supplied). Integrated opt-in quick workspace below viewer, shared Studio timeline and project/undo; trim handles, split/delete/reorder, file/library merge, audio, speed, crop/rotation, frame snapshot/hold, markers and export options.
+- Smart object morphing inherits current object style and bounds; relative dormant callout pointers; excludes privacy, locked, linked and unsupported objects. Toggle in Hotkeys settings.
+- All six existing Settings sections use scoped text/control normalization; shared hotkey grid. No automatic reset of configuration.
+- 26 candidate suites plus installer contract. BuildFix adds Editor contract guard and TextStudio regression. See docs/BUILD-RELIABILITY-GATE.md. Source candidate; Windows compile and UI not verified. See docs/V1.78.0-VALIDATION.md.
+
 # Captovix V1.77.0 — Recording Experience
 
 - Baseline V1.76.0 BuildFix2, pinned FFmpeg retry/cache and Editor file-sharing fix retained.
@@ -353,3 +382,6 @@ Bản bàn giao chưa push hoặc tạo GitHub Release. Với repo mới: tạo 
 Captovix là app desktopWPF, không deploy binaries lên Vercel/Netlify để chạy như web. Backend Supabase/licensing đang dùng giữ nguyên. Sau nghiệm thu Windows, xem `scripts/README-PUBLISH.txt`, upload đúng5assets từ Update-Packages lên GitHub Releases tag v1.48.0. Không chỉ upload ZIP. Kiểm tra source/update/feed URL và thử update máy test trước stableLatest.
 
 Không cần chạy migration mới từ V1.45.0. Giữ bản sao thư mục dữ liệu/dự án khi nâng cấp; schema 23 có backup trước ghi mới. Nếu quay lại bản cũ, dùng bản sao/backup tương thích, không ép đọc hoặc ghi đè schema 23. Dùng source ZIP V1.52.0 cho lần nâng cấp tiếp theo.
+
+### V1.78.0 BuildFix2
+Build and Recovery standalone publish/smoke are now gated before regression; the 26 candidate suites remain mandatory. See docs/BUILD-RELIABILITY-GATE.md.

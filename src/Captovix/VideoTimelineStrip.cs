@@ -12,9 +12,63 @@ public sealed class VideoTimelineStrip : FrameworkElement
     private IReadOnlyList<List<VideoMarkTrack>> _lanes=[];
     private VideoMarkTrack[]? _laneSource;
     private int _dragClip=-1,_insertion=-1;
-    private const double MainHeight=57,TrackHeight=25;
+    private double MainHeight=>QuickFrames==null?57:91;
+    private const double TrackHeight=25;
+    private const double TileWidth = 76;
+    internal Dictionary<(int Clip, int Tile), System.Windows.Media.Imaging.BitmapSource>? QuickFrames { get; private set; }
+    private TimeSpan[] _quickMarkers = [];
+    private double _hoverX = double.NaN;
+    internal event Action<TimeSpan, Point>? QuickHover;
+    internal event Action? QuickHoverEnded;
+
+    internal void SetQuickFrames(Dictionary<(int Clip, int Tile), System.Windows.Media.Imaging.BitmapSource>? frames)
+    {
+        QuickFrames = frames;
+        Height = MarkTop + TrackHeight * _lanes.Count;
+        InvalidateVisual();
+    }
+
+    internal void SetQuickMarkers(TimeSpan[] markers) { _quickMarkers = markers; InvalidateVisual(); }
+
+    internal IEnumerable<(int Index, int Tile, TimeSpan At)> VisibleFilmSamples(VideoProject project)
+    {
+        if (FindScroll() is not {} scroll || ActualWidth <= 2 || scroll.ViewportWidth <= 0) yield break;
+        double offset = 1;
+        double scale = (ActualWidth - 2) / project.Duration.TotalSeconds;
+        for (int index = 0; index < project.Clips.Length; index++)
+        {
+            var clip = project.Clips[index];
+            double span = scale * clip.Duration.TotalSeconds;
+            foreach (int tile in VisibleTiles(offset, span, scroll))
+            {
+                double center = Math.Min(span - 1, (tile + .5) * TileWidth);
+                var source = clip.SourceAt(TimeSpan.FromSeconds(center / scale));
+                if (source >= clip.End) source = clip.End - TimeSpan.FromTicks(1);
+                yield return (index, tile, source);
+            }
+            offset += span;
+        }
+    }
+
+    private static IEnumerable<int> VisibleTiles(double left, double span, ScrollViewer? scroll)
+    {
+        if (span < 26 || scroll == null || left + span < scroll.HorizontalOffset || left > scroll.HorizontalOffset + scroll.ViewportWidth)
+            yield break;
+        int first = Math.Max(0, (int)((scroll.HorizontalOffset - left) / TileWidth));
+        int last = Math.Min((int)Math.Ceiling(span / TileWidth), (int)Math.Ceiling((scroll.HorizontalOffset + scroll.ViewportWidth - left) / TileWidth));
+        for (int i = first; i < last; i++) yield return i;
+    }
+
+    internal void RevealPlayhead()
+    {
+        if (IsMouseCaptured || _project is not {} project || FindScroll() is not {} scroll || scroll.ScrollableWidth <= 0) return;
+        double x = XAt(project.Position);
+        if (x > scroll.HorizontalOffset + scroll.ViewportWidth - 18 || x < scroll.HorizontalOffset)
+            scroll.ScrollToHorizontalOffset(Math.Clamp(x - scroll.ViewportWidth * .24, 0, scroll.ScrollableWidth));
+    }
     private const int AudioLanes=4;
-    private const double AudioHeight=29,MarkTop=MainHeight+AudioLanes*AudioHeight;
+    private const double AudioHeight=29;
+    private double MarkTop=>MainHeight+AudioLanes*AudioHeight;
     private static readonly string[] AudioLabels=["Âm thanh gốc","Micro","Tiếng máy","Nhạc nền"];
     private float[][]? _audioPeaks;
     private VideoAudioLane _audioSelection;
@@ -73,9 +127,33 @@ public sealed class VideoTimelineStrip : FrameworkElement
             bool selected=i==project.SelectedClip;
             var rect=new Rect(left,24,Math.Max(0,span-1),MainHeight-27);
             dc.DrawRoundedRectangle(Resource(selected?"Soft":"Surface"),selected?new Pen(accent,1):new Pen(Resource("Line"),1),rect,3,3);
+            if (QuickFrames is {} frames)
+            {
+                foreach (int tile in VisibleTiles(left, span, scroll))
+                {
+                    if (!frames.TryGetValue((project.Clips[i].Number, tile), out var image)) continue;
+                    double x = left + tile * TileWidth, available = Math.Min(TileWidth, left + span - x);
+                    if (available <= 5) continue;
+                    dc.PushClip(new RectangleGeometry(new Rect(x + 2, 45, available - 4, 42)));
+                    double w = Math.Max(available - 4, 42d * image.PixelWidth / image.PixelHeight);
+                    double h = w * image.PixelHeight / image.PixelWidth;
+                    dc.DrawImage(image, new Rect(x + (available - w) / 2, 45 + (42 - h) / 2, w, h));
+                    dc.Pop();
+                }
+            }
             if(span>=47)
                 dc.DrawText(Label($"Đoạn {project.Clips[i].Number}",type,Resource("Text"),10),new(left+4,29));
             left+=span;
+        }
+        if (QuickFrames != null)
+        {
+            foreach (var marker in _quickMarkers)
+            {
+                double x = XAt(marker);
+                if (scroll != null && (x < scroll.HorizontalOffset || x > scroll.HorizontalOffset + scroll.ViewportWidth)) continue;
+                dc.DrawLine(new Pen(accent, 1.5), new Point(x, 14), new Point(x, 25));
+                dc.DrawEllipse(accent, null, new Point(x, 13), 3, 3);
+            }
         }
         dc.Pop();
         if(bottom>top+MainHeight){
@@ -152,6 +230,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if(_project==null)return;
+        QuickHoverEnded?.Invoke();
         Focus();
         _dragStart=e.GetPosition(this);
         if(_dragStart.Y>=Math.Max(MainHeight,(FindScroll()?.VerticalOffset??0)+MainHeight)&&_dragStart.Y<MarkTop){
@@ -177,7 +256,20 @@ public sealed class VideoTimelineStrip : FrameworkElement
             var tip=hover==null?null:$"{hover.Mark.Label} · {VideoTimecode.Format(hover.Start)} – {VideoTimecode.Format(hover.End)}";
             if(tip==null&&IsClipRow(point.Y)&&_project is {} preview&&FindClip(point.X,false) is >=0 and var clip)
                 tip=$"Đoạn {preview.Clips[clip].Number}";
-            if(!Equals(ToolTip,tip))ToolTip=tip;
+            if (QuickFrames != null && IsClipRow(point.Y) && _project is {} current)
+            {
+                ToolTip = null;
+                if (double.IsNaN(_hoverX) || Math.Abs(point.X - _hoverX) > 5)
+                {
+                    _hoverX = point.X;
+                    QuickHover?.Invoke(TimeAt(point.X, current), point);
+                }
+            }
+            else
+            {
+                EndQuickHover();
+                if(!Equals(ToolTip,tip))ToolTip=tip;
+            }
             return;
         }
         if(_trackDrag is {} track&&_project is {} project){
@@ -193,7 +285,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
             InvalidateVisual();
             return;
         }
-        if(_dragClip<0){SeekAt(point.X);return;}
+        if(_dragClip<0){if(QuickFrames!=null)AutoScroll(e);SeekAt(point.X);return;}
         if(_insertion>=0||Math.Abs(point.X-_dragStart.X)>=SystemParameters.MinimumHorizontalDragDistance){
             AutoScroll(e);
             _insertion=FindClip(point.X,true);
@@ -283,10 +375,42 @@ public sealed class VideoTimelineStrip : FrameworkElement
 
     internal void RefreshScroll()=>InvalidateVisual();
 
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        EndQuickHover();
+        base.OnMouseLeave(e);
+    }
+
+    private void EndQuickHover()
+    {
+        if (double.IsNaN(_hoverX)) return;
+        _hoverX = double.NaN;
+        QuickHoverEnded?.Invoke();
+    }
+
+    private TimeSpan TimeAt(double x, VideoProject project) =>
+        TimeSpan.FromTicks((long)(project.Duration.Ticks * Math.Clamp((x - 1) / (ActualWidth - 2), 0, 1)));
+
     private void SeekAt(double x)
     {
-        if(_project is {} project&&ActualWidth>2)
-            SeekRequested?.Invoke(TimeSpan.FromTicks((long)(project.Duration.Ticks*Math.Clamp((x-1)/(ActualWidth-2),0,1))));
+        if (_project is not {} project || ActualWidth <= 2) return;
+        var at = TimeAt(x, project);
+        if (QuickFrames != null && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        {
+            double distance = 8;
+            void Snap(TimeSpan target)
+            {
+                double pixels = Math.Abs(XAt(target) - x);
+                if (pixels >= distance) return;
+                distance = pixels;
+                at = target;
+            }
+            var edge = TimeSpan.Zero;
+            Snap(edge);
+            foreach (var clip in project.Clips) { edge += clip.Duration; Snap(edge); }
+            foreach (var marker in _quickMarkers) Snap(marker);
+        }
+        SeekRequested?.Invoke(at);
     }
 
     private Brush Resource(string name)=>TryFindResource(name) as Brush??Brushes.Gray;

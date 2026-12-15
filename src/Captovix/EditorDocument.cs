@@ -44,11 +44,39 @@ public sealed record MockupElement
         if(RecoveryId!=null&&!Guid.TryParseExact(RecoveryId,"N",out _)||LabelForId!=null&&!Guid.TryParseExact(LabelForId,"N",out _)||a.Kind!=AnnotationKind.Rectangle||!Enum.IsDefined(Type)||!StudioStyle.Hex(Background)||SourceBounds.Width<1||SourceBounds.Height<1||Math.Abs((long)SourceBounds.X)>1000000||Math.Abs((long)SourceBounds.Y)>1000000||SourceBounds.Width>32768||SourceBounds.Height>32768||a.Width<8||a.Height<8||a.Text.Length>2000||EraseOriginal&&(SourceBounds.X<0||SourceBounds.Y<0||(long)SourceBounds.X+SourceBounds.Width>width||(long)SourceBounds.Y+SourceBounds.Height>height))throw new InvalidDataException("Đối tượng Mockup hoặc vùng che nền không hợp lệ.");
     }
 }
+public sealed record MorphGeometry(double Rotation, ConnectorRoute Route, AnnotationPoint? Control,
+    bool ReverseX, bool ReverseY, bool CalloutBodyPivot, bool TextFrame)
+{
+    internal bool IsValid() => double.IsFinite(Rotation) && Math.Abs(Rotation) <= 36000 && Enum.IsDefined(Route) &&
+        (Control is not {} point || double.IsFinite(point.X) && double.IsFinite(point.Y) &&
+            Math.Abs(point.X) <= 1000000 && Math.Abs(point.Y) <= 1000000);
+}
+
 public sealed class Annotation
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public MockupElement? Mockup {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool ImagePlaceholder {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public LayerImageStyle? ImageStyle {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<AnnotationPoint>? MorphCalloutPointers {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Dictionary<AnnotationKind, MorphGeometry>? MorphProperties {get;set;}
+    // Per-object, per-kind style snapshots are session-only. HistorySnapshot explicitly
+    // carries them for Undo/Redo; document and preset JSON never contain them.
+    [JsonIgnore] internal Dictionary<AnnotationKind,Annotation>? MorphStyleMemory {get;set;}
+    internal static Annotation CaptureMorphStyle(Annotation a)
+    {
+        var style=new Annotation{Id="morph-style",Kind=a.Kind};
+        ApplyMorphStyle(a,style);
+        return style;
+    }
+    internal static void ApplyMorphStyle(Annotation from,Annotation to)
+    {
+        ShapeStudio.CopyStyle(from,to);TextStudio.CopyStyle(from,to);
+        to.Color=from.Color;to.Stroke=from.Stroke;to.ObjectOpacity=from.ObjectOpacity;
+        to.FontSize=from.FontSize;to.Text=from.Text;to.Number=from.Number;
+        to.StepDecimal=from.StepDecimal;to.StepSequence=from.StepSequence;to.EffectSize=from.EffectSize;
+        // TextWidth is a geometric extent, not an independent style dimension.
+        if(to.Kind==AnnotationKind.Text)to.TextWidth=Math.Max(2,to.Width);
+    }
     public string? PixelPng {get;set;}
     public bool CalloutBodyPivot {get;set;}
     public RegionShape RegionShape {get;set;}
@@ -137,7 +165,7 @@ public sealed class Annotation
     [JsonIgnore] public double Top=>Math.Min(Y1,Y2);
     [JsonIgnore] public double Width=>Math.Abs(X2-X1);
     [JsonIgnore] public double Height=>Math.Abs(Y2-Y1);
-    public Annotation Copy()=>new(){Mockup=Mockup?.Copy(),TextFrame=TextFrame,ImagePlaceholder=ImagePlaceholder,ImageStyle=ImageStyle?.Copy(),CalloutBodyPivot=CalloutBodyPivot,PixelPng=PixelPng,Shadow=Shadow.Copy(),RegionShape=RegionShape,Magnification=Magnification,FocusOpacity=FocusOpacity,FontFamily=FontFamily,Bold=Bold,Italic=Italic,Underline=Underline,TextColor=TextColor,TextAlignment=TextAlignment,VerticalAlignment=VerticalAlignment,TextPadding=TextPadding,TextWidth=TextWidth,LineSpacing=LineSpacing,AutoFitText=AutoFitText,CalloutStyle=CalloutStyle,StepStyle=StepStyle,StepStrokeColor=StepStrokeColor,StepFillVisible=StepFillVisible,Route=Route,Control=Control,StartAnchor=StartAnchor,EndAnchor=EndAnchor,Name=Name,Locked=Locked,Visible=Visible,Rotation=Rotation,Id=Id,Kind=Kind,X1=X1,Y1=Y1,X2=X2,Y2=Y2,Color=Color,Stroke=Stroke,FillColor=FillColor,FillEnabled=FillEnabled,StrokeEnabled=StrokeEnabled,ObjectOpacity=ObjectOpacity,StrokeOpacity=StrokeOpacity,FillOpacity=FillOpacity,Dash=Dash,CornerRadius=CornerRadius,StarPoints=StarPoints,StarInset=StarInset,Tip=Tip,DoubleArrow=DoubleArrow,ArrowHeadSize=ArrowHeadSize,FontSize=FontSize,Text=Text,Number=Number,StepDecimal=StepDecimal,StepSequence=StepSequence,EffectSize=EffectSize,GroupPath=GroupPath?.ToList(),GroupId=GroupId,TailX=TailX,TailY=TailY,ExtraCalloutPointers=ExtraCalloutPointers?.ToList(),Points=[..Points]};
+    public Annotation Copy()=>new(){MorphStyleMemory=MorphStyleMemory?.ToDictionary(pair=>pair.Key,pair=>CaptureMorphStyle(pair.Value)),MorphProperties=MorphProperties==null?null:new(MorphProperties),MorphCalloutPointers=MorphCalloutPointers?.ToList(),Mockup=Mockup?.Copy(),TextFrame=TextFrame,ImagePlaceholder=ImagePlaceholder,ImageStyle=ImageStyle?.Copy(),CalloutBodyPivot=CalloutBodyPivot,PixelPng=PixelPng,Shadow=Shadow.Copy(),RegionShape=RegionShape,Magnification=Magnification,FocusOpacity=FocusOpacity,FontFamily=FontFamily,Bold=Bold,Italic=Italic,Underline=Underline,TextColor=TextColor,TextAlignment=TextAlignment,VerticalAlignment=VerticalAlignment,TextPadding=TextPadding,TextWidth=TextWidth,LineSpacing=LineSpacing,AutoFitText=AutoFitText,CalloutStyle=CalloutStyle,StepStyle=StepStyle,StepStrokeColor=StepStrokeColor,StepFillVisible=StepFillVisible,Route=Route,Control=Control,StartAnchor=StartAnchor,EndAnchor=EndAnchor,Name=Name,Locked=Locked,Visible=Visible,Rotation=Rotation,Id=Id,Kind=Kind,X1=X1,Y1=Y1,X2=X2,Y2=Y2,Color=Color,Stroke=Stroke,FillColor=FillColor,FillEnabled=FillEnabled,StrokeEnabled=StrokeEnabled,ObjectOpacity=ObjectOpacity,StrokeOpacity=StrokeOpacity,FillOpacity=FillOpacity,Dash=Dash,CornerRadius=CornerRadius,StarPoints=StarPoints,StarInset=StarInset,Tip=Tip,DoubleArrow=DoubleArrow,ArrowHeadSize=ArrowHeadSize,FontSize=FontSize,Text=Text,Number=Number,StepDecimal=StepDecimal,StepSequence=StepSequence,EffectSize=EffectSize,GroupPath=GroupPath?.ToList(),GroupId=GroupId,TailX=TailX,TailY=TailY,ExtraCalloutPointers=ExtraCalloutPointers?.ToList(),Points=[..Points]};
     public void Translate(double dx,double dy){X1+=dx;X2+=dx;Y1+=dy;Y2+=dy;if(Control is {} c)Control=new(c.X+dx,c.Y+dy);if(Kind==AnnotationKind.Callout){TailX+=dx;TailY+=dy;MapExtraCalloutPointers(p=>new(p.X+dx,p.Y+dy));}for(int i=0;i<Points.Count;i++)Points[i]=new(Points[i].X+dx,Points[i].Y+dy);}
     public void AddPoint(double x,double y){if(Points.Count>=MaxPoints)return;Points.Add(new(x,y));if(Points.Count==1){X1=X2=x;Y1=Y2=y;}else{X1=Math.Min(X1,x);Y1=Math.Min(Y1,y);X2=Math.Max(X2,x);Y2=Math.Max(Y2,y);}}
 }
@@ -183,6 +211,10 @@ public sealed class EditorDocument
             TextStudio.Validate(a);FocusStudio.Validate(a);StudioStyle.Validate(a);
             if(a.GroupId!=null&&!Guid.TryParseExact(a.GroupId,"N",out _))throw new InvalidDataException("Mã nhóm chú thích không hợp lệ.");
             if(!double.IsFinite(a.TailX)||!double.IsFinite(a.TailY)||Math.Abs(a.TailX)>1000000||Math.Abs(a.TailY)>1000000)throw new InvalidDataException("Đuôi callout không hợp lệ.");
+            if(a.MorphProperties is {} memory && (memory.Count>18 || memory.Any(entry=>
+                !Enum.IsDefined(entry.Key) || entry.Value?.IsValid()!=true)))
+                throw new InvalidDataException("Thuộc tính chuyển đổi đối tượng không hợp lệ.");
+            if(a.MorphCalloutPointers is {} dormant&&(dormant.Count>Annotation.MaxCalloutPointers||dormant.Any(p=>!double.IsFinite(p.X)||!double.IsFinite(p.Y)||Math.Abs(p.X)>1000000||Math.Abs(p.Y)>1000000)))throw new InvalidDataException("Dữ liệu chuyển đổi callout không hợp lệ.");
             if(a.ExtraCalloutPointers is {} pointers&&(a.Kind!=AnnotationKind.Callout||pointers.Count>=Annotation.MaxCalloutPointers||pointers.Any(p=>!double.IsFinite(p.X)||!double.IsFinite(p.Y)||Math.Abs(p.X)>1000000||Math.Abs(p.Y)>1000000)))throw new InvalidDataException("Mũi chỉ callout không hợp lệ.");
             if(a.Points==null||a.Points.Count>Annotation.MaxPoints||(totalPoints+=a.Points.Count)>100000||a.Points.Any(p=>!double.IsFinite(p.X)||!double.IsFinite(p.Y)||Math.Abs(p.X)>1000000||Math.Abs(p.Y)>1000000))throw new InvalidDataException("Nét vẽ vượt giới hạn hoặc không hợp lệ.");
             if(a.Kind==AnnotationKind.Freehand&&a.Points.Count==0||a.Kind!=AnnotationKind.Freehand&&a.Points.Count!=0)throw new InvalidDataException("Dữ liệu điểm không phù hợp công cụ.");

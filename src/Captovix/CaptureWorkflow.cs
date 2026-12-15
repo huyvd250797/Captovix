@@ -37,6 +37,7 @@ public sealed class CaptureWorkflowSettings
 {
     public QuickCaptureOptions QuickCapture {get;set;}=new();
     public List<SavedCaptureRegion> RegionHistory {get;set;}=[];
+    public bool SmartObjectMorphing {get;set;}=true;
     public bool HybridUi {get;set;}=true;
     public bool RequireEnter {get;set;}
     public List<EditorShortcut> EditorHotkeys {get;set;}=[];

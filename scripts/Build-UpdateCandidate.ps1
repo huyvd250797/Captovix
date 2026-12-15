@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$SkipInstaller,
     [switch]$AllowUnconfiguredLicensing,
     [string]$UpdateSource = '',
@@ -33,11 +33,15 @@ foreach ($folder in @($payload,$releases)) {
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
 # Fail fast on shared WPF compiler errors before running dependent suites.
 python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'candidate-tests/compile-preflight')
-if ($LASTEXITCODE -ne 0) { throw 'Compile preflight failed; see artifacts/candidate-tests/compile-preflight. Regression not started.' }
+if ($LASTEXITCODE -ne 0) { throw 'Compile or Recovery publish preflight failed; see artifacts/candidate-tests/compile-preflight. Regression not started.' }
+$recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
+python scripts/Publish-Main.py --output $payload --logs (Join-Path $artifactRoot 'candidate-tests/publish-main')
+if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed; see publish-main logs. Regression not started.' }
+
 dotnet run --project tests/InstallerContractChecks/InstallerContractChecks.csproj -c Release -- $projectRoot
 if ($LASTEXITCODE -ne 0) { throw 'Installer argument regression checks failed.' }
 # Focused feature candidate: retention, startup, callout, recording region, installer and updater checks are mandatory; full suite separately.
-$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks','CoreDataSafetyWindowsChecks','EditorWindowsChecks','ConnectorWindowsChecks','FocusPrivacyWindowsChecks','SmartLibraryWindowsChecks','SafeStorageWindowsChecks','QuickCaptureExperienceWindowsChecks','AdaptiveEditorWindowsChecks','SmartAnnotationWindowsChecks','OcrChecks','OcrWindowsChecks','OcrPrivacyLibraryWindowsChecks','RecordingExperienceWindowsChecks','CaptureWorkflowChecks','VideoExportChecks')
+$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks','CoreDataSafetyWindowsChecks','EditorWindowsChecks','TextStudioWindowsChecks','ConnectorWindowsChecks','FocusPrivacyWindowsChecks','SmartLibraryWindowsChecks','SafeStorageWindowsChecks','QuickCaptureExperienceWindowsChecks','AdaptiveEditorWindowsChecks','SmartAnnotationWindowsChecks','OcrChecks','OcrWindowsChecks','OcrPrivacyLibraryWindowsChecks','RecordingExperienceWindowsChecks','CaptureWorkflowChecks','VideoExportChecks','QuickVideoEditorWindowsChecks')
 $allChecks = @(Get-ChildItem (Join-Path $projectRoot 'tests') -Filter *.csproj -Recurse | ForEach-Object { $_.BaseName } | Sort-Object -Unique)
 $deferredChecks = @($allChecks | Where-Object { $_ -notin ($selectedChecks + @('InstallerContractChecks')) })
 Write-Host 'UPDATE CANDIDATE: full regression has not been run.' -ForegroundColor Yellow
@@ -46,12 +50,10 @@ $suiteArgs = @(); foreach ($check in $selectedChecks) { $suiteArgs += @('--suite
 python scripts/Run-Regression.py --output (Join-Path $artifactRoot 'candidate-tests') @suiteArgs
 if ($LASTEXITCODE -ne 0) { throw 'Candidate regression failures; see artifacts/candidate-tests/report.json and per-suite logs.' }
 @{Version=$version;Suites=$selectedChecks;InstallerContract=$true} | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $artifactRoot 'candidate-checkpoint.json') -Encoding UTF8
-dotnet publish src/Captovix/Captovix.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $payload
-if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-$recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
-dotnet publish src/Captovix.Recovery/Captovix.Recovery.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -p:DebugType=None -p:DebugSymbols=false -o $recoveryPayload
-if ($LASTEXITCODE -ne 0) { throw 'Recovery Center publish failed.' }
-Copy-Item (Join-Path $recoveryPayload 'Captovix.Recovery.exe') $payload -Force
+$recoveryProof = Get-Content (Join-Path $artifactRoot 'candidate-tests/compile-preflight/RecoveryPublish/report.json') -Raw | ConvertFrom-Json
+$recoveryExe = Join-Path $recoveryPayload 'Captovix.Recovery.exe'
+if ($recoveryProof.status -ne 'PASS' -or $recoveryProof.version -ne $version -or (Get-FileHash -LiteralPath $recoveryExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $recoveryProof.sha256) { throw 'Recovery publish proof missing or executable changed.' }
+Copy-Item -LiteralPath $recoveryExe -Destination $payload -Force
 Copy-Item docs,licenses -Destination $payload -Recurse -Force
 Copy-Item media-engine/FFmpeg-LICENSE.txt,media-engine/FFmpeg-build.txt -Destination $payload -Force
 Copy-Item README.md,CHANGELOG.md,ROADMAP.md,THIRD-PARTY-NOTICES.txt -Destination $payload -Force

@@ -76,7 +76,7 @@ public partial class MainWindow
 
     private Rect UpdateVideoCanvas()
     {
-        if((!_videoReady&&!_videoDecoderSuspended)||_timeline is not {} timeline||VideoOverlay.ActualWidth<=0||VideoOverlay.ActualHeight<=0)
+        if((!_videoReady&&!_videoDecoderSuspended)||(_videoDecoderSuspended&&VideoPausedFrame.Source==null)||_timeline is not {} timeline||VideoOverlay.ActualWidth<=0||VideoOverlay.ActualHeight<=0)
         {
             VideoCanvasSurface.Visibility=Visibility.Hidden;
             return Rect.Empty;
@@ -103,6 +103,7 @@ public partial class MainWindow
             rotation is 180?crop.Height:rotation is 270?crop.Width:0);
         bool sideways=rotation is 90 or 270;
         matrix.Scale(image.Width*scale/(sideways?crop.Height:crop.Width),image.Height*scale/(sideways?crop.Width:crop.Height));
+        if(layout.FlipHorizontal){matrix.Scale(-1,1);matrix.Translate(image.Width*scale,0);}
         matrix.Translate(image.X*scale,image.Y*scale);
         _videoLayoutMatrix=matrix;
         VideoCanvasSurface.Width=bounds.Width;
@@ -158,7 +159,8 @@ public partial class MainWindow
 
     private void UpdateVideoMarks()
     {
-        if(VideoOverlay==null)return;
+        if(VideoOverlay==null||_videoStudioExiting||_videoDetaching)return;
+        if(_videoItem==null||VideoViewport.Visibility!=Visibility.Visible){ClearVideoVisuals();return;}
         var bounds=UpdateVideoCanvas();
         _videoBounds=bounds;
         UpdateVideoCues(bounds);
@@ -166,7 +168,7 @@ public partial class MainWindow
         var project=_timeline?.Project;
         var tracks=project?.Tracks;
         var position=project?.Position??TimeSpan.Zero;
-        VideoOverlay.IsHitTestVisible=_videoStudio&&VideoCanEdit&&_videoReady&&_videoFullscreen==null;
+        VideoOverlay.IsHitTestVisible=(_videoStudio||_quickVideo&&_videoTool=="Crop")&&VideoCanEdit&&_videoReady&&_videoFullscreen==null;
         if(ReferenceEquals(tracks,_previousVideoTracks)&&bounds==_previousMarkBounds&&_selectedVideoTrack==_previousTrackSelection
             &&_playing==_previousPlaying&&position>=_lastTrackPosition&&position<_activeTrackBoundary)return;
         _lastTrackPosition=position;
@@ -179,6 +181,17 @@ public partial class MainWindow
         _videoGuide=null;
         _videoCalloutDraft=null;
         if(bounds.IsEmpty||tracks==null)return;
+        System.Windows.Media.Imaging.BitmapSource? idleSample=null;
+        bool sampled=false;
+        Brush? SampleIdleCanvas(Rect? sample=null)
+        {
+            if(!_videoDecoderSuspended)return sample is {} liveRect?new VisualBrush(VideoCanvasSurface){Viewbox=liveRect,ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Stretch=Stretch.Fill}:new VisualBrush(VideoCanvasSurface){Stretch=Stretch.Fill};
+            if(!sampled){sampled=true;idleSample=CaptureIdleVideoCanvas(bounds);}
+            if(idleSample==null)return null;
+            var brush=new ImageBrush(idleSample){Stretch=Stretch.Fill};
+            if(sample is {} rect){brush.Viewbox=rect;brush.ViewboxUnits=BrushMappingMode.RelativeToBoundingBox;}
+            brush.Freeze();return brush;
+        }
         var marks=new List<VideoMark>();
         foreach(var track in tracks){
             if(track.IsActive(position))marks.Add(_videoDragTrack?.Id==track.Id&&_videoMovedDraft!=null?_videoMovedDraft:track.Mark);
@@ -200,15 +213,27 @@ public partial class MainWindow
                 double zoom=mark.Style.Zoom;
                 var sample=new Rect((region.X-bounds.X+(1-1/zoom)*region.Width/2)/bounds.Width,
                     (region.Y-bounds.Y+(1-1/zoom)*region.Height/2)/bounds.Height,region.Width/bounds.Width/zoom,region.Height/bounds.Height/zoom);
-                rect.Fill=new VisualBrush(VideoCanvasSurface){Viewbox=sample,ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Stretch=Stretch.Fill};
+                rect.Fill=SampleIdleCanvas(sample)??Brushes.Black;
                 Canvas.SetLeft(rect,region.X);Canvas.SetTop(rect,region.Y);
                 VideoOverlay.Children.Add(rect);
                 continue;
             }
+            if(_videoDecoderSuspended){
+                if(!sampled){sampled=true;idleSample=CaptureIdleVideoCanvas(bounds);}
+                var idleBrush=CreateIdlePrivacyBrush(idleSample,region,bounds,mark);
+                rect.Fill=idleBrush??Brushes.Black;
+                if(idleBrush==null)rect.Opacity=1; // conservative fail-closed preview when sampling fails
+                Canvas.SetLeft(rect,region.X);Canvas.SetTop(rect,region.Y);VideoOverlay.Children.Add(rect);continue;
+            }
+            var sampledBrush=SampleIdleCanvas();
+            if(sampledBrush==null){ // Never expose a region whose privacy effect cannot be drawn.
+                rect.Fill=Brushes.Black;rect.Opacity=1;
+                Canvas.SetLeft(rect,region.X);Canvas.SetTop(rect,region.Y);VideoOverlay.Children.Add(rect);continue;
+            }
             var layer=new Canvas{Width=VideoOverlay.ActualWidth,Height=VideoOverlay.ActualHeight,
                 IsHitTestVisible=false,Clip=new RectangleGeometry(region)};
             var pixels=new Rectangle{Width=bounds.Width,Height=bounds.Height,IsHitTestVisible=false,Opacity=mark.Style.Opacity/100,
-                Fill=new VisualBrush(VideoCanvasSurface){Stretch=Stretch.Fill}};
+                Fill=sampledBrush};
             if(mark.Style.Effect==1){
                 pixels.CacheMode=new BitmapCache(1d/Math.Max(2,mark.Style.Strength/2d));
                 RenderOptions.SetBitmapScalingMode(pixels,BitmapScalingMode.NearestNeighbor);
@@ -237,6 +262,50 @@ public partial class MainWindow
                 DrawVideoHandle(VideoPoint(mark.X2,mark.Y2));
             }
         }
+    }
+
+    private System.Windows.Media.Imaging.BitmapSource? CaptureIdleVideoCanvas(Rect bounds)
+    {
+        if(VideoPausedFrame.Source==null||bounds.Width<1||bounds.Height<1)return null;
+        try{
+            var (w,h)=StudioPosterBudget.Size(bounds.Width,bounds.Height);
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen()){
+                var output=new Rect(0,0,bounds.Width,bounds.Height);
+                dc.PushTransform(new ScaleTransform(w/bounds.Width,h/bounds.Height));
+                dc.PushClip(new RectangleGeometry(output));
+                dc.DrawRectangle(VideoCanvasSurface.Background??Brushes.Black,null,output);
+                dc.PushTransform(new MatrixTransform(_videoImageTransform));
+                if(VideoCropSurface.Clip is RectangleGeometry crop)dc.PushClip(new RectangleGeometry(crop.Rect));
+                dc.DrawImage(VideoPausedFrame.Source,new Rect(0,0,_videoDecodedSize.Width,_videoDecodedSize.Height));
+                if(VideoCropSurface.Clip is RectangleGeometry)dc.Pop();
+                dc.Pop();
+                if(VideoFadeCurtain.Opacity>0){dc.PushOpacity(VideoFadeCurtain.Opacity);dc.DrawRectangle(Brushes.Black,null,output);dc.Pop();}
+                dc.Pop();dc.Pop();
+            }
+            var image=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+            image.Render(visual);image.Freeze();return image;
+        }catch(Exception error){App.Log(error);return null;}
+    }
+
+    private static Brush? CreateIdlePrivacyBrush(System.Windows.Media.Imaging.BitmapSource? image,Rect region,Rect bounds,VideoMark mark)
+    {
+        if(image==null||bounds.Width<1||bounds.Height<1)return null;
+        try{
+            // Use a clipped source region, not the full frame, so the mask never
+            // samples unrelated pixels. Pad to pixel edges and use a frozen bitmap.
+            double sx=image.PixelWidth/bounds.Width,sy=image.PixelHeight/bounds.Height;
+            int x=Math.Clamp((int)Math.Floor((region.X-bounds.X)*sx),0,image.PixelWidth-1);
+            int y=Math.Clamp((int)Math.Floor((region.Y-bounds.Y)*sy),0,image.PixelHeight-1);
+            int right=Math.Clamp((int)Math.Ceiling((region.Right-bounds.X)*sx),x+1,image.PixelWidth);
+            int bottom=Math.Clamp((int)Math.Ceiling((region.Bottom-bounds.Y)*sy),y+1,image.PixelHeight);
+            int w=right-x,h=bottom-y;var bytes=new byte[checked(w*h*4)];
+            image.CopyPixels(new Int32Rect(x,y,w,h),bytes,w*4,0);
+            int strength=Math.Clamp((int)Math.Round(mark.Style.Strength*image.PixelHeight/540d),4,64);
+            var pixels=RedactionPixels.Apply(bytes,w,h,strength,mark.Style.Effect==1);
+            var bitmap=System.Windows.Media.Imaging.BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,pixels,w*4);
+            bitmap.Freeze();var brush=new ImageBrush(bitmap){Stretch=Stretch.Fill};brush.Freeze();return brush;
+        }catch(Exception error){App.Log(error);return null;}
     }
 
     private static bool HasVideoHandles(VideoMarkKind kind)=>kind is VideoMarkKind.Frame or VideoMarkKind.Blur or VideoMarkKind.Arrow or VideoMarkKind.Callout or VideoMarkKind.Highlight or VideoMarkKind.Spotlight or VideoMarkKind.Magnifier;
@@ -664,7 +733,7 @@ public partial class MainWindow
             ||!TryNumber(VideoCropRight,out double right)||!TryNumber(VideoCropBottom,out double bottom)){
             SetStatus("Nhập tỷ lệ crop theo phần trăm.");return;
         }
-        var layout=new VideoClipLayout(VideoRotationPicker.SelectedIndex*90,left/100,top/100,right/100,bottom/100);
+        var layout=new VideoClipLayout(VideoRotationPicker.SelectedIndex*90,left/100,top/100,right/100,bottom/100,timeline.Selected.Layout?.FlipHorizontal==true);
         if(!canvas.IsValid()||!layout.IsValid()){
             SetStatus("Màu nền dùng #RRGGBB. Crop phải giữ ít nhất 5% chiều rộng và chiều cao.");return;
         }
@@ -674,7 +743,7 @@ public partial class MainWindow
 
     private void CropVideoByDrag(Point first,Point last)
     {
-        if(_timeline is not {} timeline||(last-first).Length<8||!_videoImageTransform.HasInverse)return;
+        if(_timeline is not {} timeline||(last-first).Length<8||!_videoImageTransform.HasInverse||VideoPreview.NaturalVideoWidth<=0||VideoPreview.NaturalVideoHeight<=0)return;
         var source=_videoImageTransform;
         source.Invert();
         var end=VideoNormalized(last);

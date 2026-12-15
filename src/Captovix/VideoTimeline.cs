@@ -71,6 +71,14 @@ internal sealed class VideoTimeline(VideoProject project)
         return true;
     }
 
+    internal bool TrimRange(TimeSpan from,TimeSpan to,TimeSpan minimum){
+        int index=Project.SelectedClip;var clip=Selected;
+        if(from<clip.Start||to>clip.End||to<=from||clip.Timing.Playback(to-from)<minimum||from==clip.Start&&to==clip.End)return false;
+        var updated=clip with{Start=from,End=to};
+        if(clip.Motion!=null)updated=updated with{Motion=clip.Timing.Slice((from-clip.Start).TotalSeconds/clip.SourceDuration.TotalSeconds,(to-clip.Start).TotalSeconds/clip.SourceDuration.TotalSeconds,to==clip.End,from==clip.Start,to==clip.End)};
+        var clips=(VideoRange[])Project.Clips.Clone();clips[index]=updated;Change(clips,index,Offset(index));return true;
+    }
+
     internal bool Delete()
     {
         if(Project.Clips.Length<=1)return false;

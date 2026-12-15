@@ -33,7 +33,12 @@ public partial class MainWindow
     private void ShapeKind_Changed(object sender,SelectionChangedEventArgs e)
     {
         if(!_shapeReady||_syncProperties||ShapeKindPicker.SelectedValue is not AnnotationKind kind||!ShapeStudio.IsClosed(kind))return;
-        Surface.ShapeKind=kind;ChangeSelected(a=>{if(a.Mockup==null&&ShapeStudio.IsClosed(a.Kind))a.Kind=kind;});
+        Surface.ShapeKind=kind;
+        if(_workflow.SmartObjectMorphing&&Surface.SelectedIds.Count==1&&Surface.Selected is {} selected&&ShapeStudio.IsClosed(selected.Kind)&&selected.Kind!=kind
+            &&ObjectMorphing.CanConvert(selected,kind)&&_session!=null&&!_session.Document.Annotations.Any(a=>a.StartAnchor?.TargetId==selected.Id||a.EndAnchor?.TargetId==selected.Id)){
+            SelectUserToolVariant(EditorTool.Shape,kind,null);return;
+        }
+        ChangeSelected(a=>{if(a.Mockup==null&&ShapeStudio.IsClosed(a.Kind))a.Kind=kind;});
         if(Surface.SelectedIds.Count==0)SelectTool(EditorTool.Shape);Surface.Refresh();SyncProperties();
     }
     private static double ShapeValue(TextBox box,string label,double min,double max)

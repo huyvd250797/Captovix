@@ -45,8 +45,8 @@ public partial class MainWindow
         AfterPhotoPicker.SelectedIndex=_workflow.Background?1:0;AutoCopyPhoto.IsChecked=_workflow.AutoCopy;CloseToTrayToggle.IsChecked=_workflow.CloseToTray;StartWindowsToggle.IsChecked=_workflow.StartWithWindows;StartTrayToggle.IsChecked=_workflow.StartInTray;
         HotkeyRows.Children.Clear();_keyEditors.Clear();
         foreach(var h in _workflow.Hotkeys.Where(h=>h.Action is PhotoAction.Region or PhotoAction.Display or PhotoAction.Repeat)){
-            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,4)};if(h.Action==PhotoAction.Element)row.Visibility=Visibility.Collapsed;var enabled=new CheckBox{Style=(Style)FindResource("SettingsToggle"),Content=ActionName(h.Action),IsChecked=h.Enabled,Width=150};
-            var key=new TextBox{Text=h.Label,Tag=h,Width=230,IsReadOnly=true,ToolTip="Nhấn tổ hợp phím mới; bỏ chọn để tắt. Có thể dùng phím đơn, PrtSc hoặc tổ hợp. Windows kiểm tra phím trùng/dành riêng khi lưu. Dùng chuột để chuyển ô."};
+            var row=NewSettingsHotkeyRow();var enabled=new CheckBox{Style=(Style)FindResource("SettingsToggle"),Content=ActionName(h.Action),IsChecked=h.Enabled,VerticalAlignment=VerticalAlignment.Center};
+            var key=new TextBox{Text=h.Label,Tag=h,IsReadOnly=true,ToolTip="Nhấn tổ hợp phím mới; bỏ chọn để tắt. Có thể dùng phím đơn, PrtSc hoặc tổ hợp. Windows kiểm tra phím trùng/dành riêng khi lưu. Dùng chuột để chuyển ô."};
             key.GotKeyboardFocus+=(_,_)=>PauseKeysForEditing();key.LostKeyboardFocus+=(_,_)=>RestoreKeysAfterEditing();
             void CaptureKey(object? sender,KeyEventArgs e){
                 e.Handled=true;var k=e.Key==Key.System?e.SystemKey:e.Key==Key.ImeProcessed?e.ImeProcessedKey:e.Key==Key.DeadCharProcessed?e.DeadCharProcessedKey:e.Key;
@@ -57,9 +57,9 @@ public partial class MainWindow
             key.PreviewKeyDown+=CaptureKey;
             // PrintScreen is commonly delivered only on key-up by Windows.
             key.PreviewKeyUp+=(_,e)=>{var k=e.Key==Key.System?e.SystemKey:e.Key;if(k==Key.Snapshot)CaptureKey(key,e);};
-            row.Children.Add(enabled);row.Children.Add(key);HotkeyRows.Children.Add(row);_keyEditors[h.Action]=(enabled,key);
+            Grid.SetColumn(key,1);row.Children.Add(enabled);row.Children.Add(key);HotkeyRows.Children.Add(row);_keyEditors[h.Action]=(enabled,key);
         }
-        _captureConfirmReady=false;HybridCaptureToggle.IsChecked=_workflow.HybridUi;RequireEnterCapture.IsChecked=_workflow.RequireEnter;_captureConfirmReady=true;RenderQuickCaptureSettings();RenderToolShortcuts();SyncCaptureBorder();
+        _captureConfirmReady=false;MorphingToggle.IsChecked=_workflow.SmartObjectMorphing;HybridCaptureToggle.IsChecked=_workflow.HybridUi;RequireEnterCapture.IsChecked=_workflow.RequireEnter;_captureConfirmReady=true;RenderQuickCaptureSettings();RenderToolShortcuts();SyncCaptureBorder();
         CaptureButton.ToolTip=_workflow.Hotkeys.First(h=>h.Action==PhotoAction.Region).Label;
     }
     private void HybridCapture_Changed(object sender,RoutedEventArgs e){if(!_captureConfirmReady||_busy)return;try{var next=_workflow.Clone();next.HybridUi=HybridCaptureToggle.IsChecked==true;SaveWorkflow(next);SetStatus(next.HybridUi?"Hybrid Smart Capture đã bật.":"Chụp ảnh/OCR; không thu thập cấu trúc UI.");}catch(Exception ex){App.Log(ex);_captureConfirmReady=false;HybridCaptureToggle.IsChecked=_workflow.HybridUi;_captureConfirmReady=true;SetStatus(ex.Message);}}

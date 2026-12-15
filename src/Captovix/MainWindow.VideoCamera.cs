@@ -14,7 +14,7 @@ public partial class MainWindow
 
     private void InitializeCameraPreview()
     {
-        CameraPreview.MediaOpened+=(_,_)=>{_cameraOpened=true;UpdateCameraPreview(_videoBounds);};
+        CameraPreview.MediaOpened+=(_,_)=>{if(_cameraUri==null||_videoStudioExiting||_videoDetaching)return;_cameraOpened=true;UpdateCameraPreview(_videoBounds);};
         CameraPreview.MediaFailed+=(_,_)=>{
             _cameraOpened=false;
             CameraPreview.Visibility=Visibility.Collapsed;
@@ -24,7 +24,7 @@ public partial class MainWindow
 
     private void ReleaseCameraPreview()
     {
-        if(_cameraUri==null)return;
+        if(_cameraUri==null&&CameraPreview.Source==null)return;
         _cameraUri=null;
         _cameraOpened=_cameraPlaying=false;
         CameraPreview.Close();
@@ -34,6 +34,9 @@ public partial class MainWindow
 
     private void UpdateCameraPreview(Rect bounds)
     {
+        if(_videoStudioExiting||_videoDetaching||(_videoPosterWork!=null&&!_videoDecoderSuspended)){
+            ReleaseCameraPreview();return;
+        }
         if(_videoDecoderSuspended){
             if(!bounds.IsEmpty&&CameraPausedFrame.Source!=null&&_timeline is {} paused
                 &&paused.Project.Cameras.GetValueOrDefault(paused.Selected.SourceIndex) is {} visible)

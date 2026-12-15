@@ -25,7 +25,7 @@ public partial class MainWindow
         _recentStudioCommand=command;RenderRecentStudio();try{MediaStore.AtomicWrite(Path.Combine(App.DataRoot,"last-studio-tool.json"),JsonSerializer.Serialize(command));}catch(Exception ex){App.Log(ex);}
         if(_studioPopup!=null)_studioPopup.IsOpen=false;
         if(command=="Mockup"){OpenMockupMenu(RecentStudioButton);return;}
-        if(command.StartsWith("Editor:")){SelectTool(Enum.Parse<EditorTool>(command[7..]));return;}
+        if(command.StartsWith("Editor:")){SelectUserTool(Enum.Parse<EditorTool>(command[7..]));return;}
         if(command=="Groups"){if(Ancestor<Expander>(ObjectTree) is {} expander)expander.IsExpanded=true;ObjectTree.BringIntoView();SelectTool(EditorTool.Select);Surface.Focus();return;}
         if(command=="Recovery"){RecoveryEditor_Click(this,new());return;}
         if(command=="Canvas"){ExtendCanvas_Click(this,new());return;}

@@ -31,7 +31,7 @@ internal static class VideoTrimExport
     }
 
     internal static async Task ExportAsync(VideoProject project,string destination,IReadOnlyList<VideoRange> ranges,
-        TimeSpan timelineStart,IProgress<double> progress,CancellationToken cancellation)
+        TimeSpan timelineStart,IProgress<double> progress,CancellationToken cancellation,Action<double>? encoderSpeed=null)
     {
         destination=Path.GetFullPath(destination);
         if(project.Inputs.Select(input=>input.Path).Concat(project.Cameras.Values.Select(camera=>camera.Path))
@@ -133,7 +133,7 @@ internal static class VideoTrimExport
                     if(frameCount==0){offset+=range.Duration;continue;}
                     await RenderCanvasClipAsync(ffmpeg!,path,normalized,geometry.Filter(width,height,project.Canvas.Background),
                         range.Start,duration,renderedDuration,range.Timing,width,height,outputFps,!needsAudio,
-                        fraction=>progress.Report(50*(completed+fraction*renderedDuration.TotalSeconds)/requestedDuration.TotalSeconds),cancellation,frameCount,sourceMetadata.GetValueOrDefault(range.SourceIndex)?.Transfer);
+                        fraction=>progress.Report(50*(completed+fraction*renderedDuration.TotalSeconds)/requestedDuration.TotalSeconds),cancellation,frameCount,sourceMetadata.GetValueOrDefault(range.SourceIndex)?.Transfer,encoderSpeed);
                     if(project.Cameras.GetValueOrDefault(range.SourceIndex) is {Visible:true} camera&&camera.ForClip(range).Any()){
                         if(!File.Exists(camera.Path))throw new FileNotFoundException("Thiếu nguồn camera. Tắt lớp camera hoặc liên kết lại tệp.",camera.Path);
                         string picture=Path.Combine(work,$"camera-{i}.mp4");
@@ -236,10 +236,10 @@ internal static class VideoTrimExport
 
     private static Task RenderCanvasClipAsync(string executable,string input,string output,string filter,TimeSpan start,
         TimeSpan sourceDuration,TimeSpan duration,VideoMotion motion,int width,int height,double fps,bool keepAudio,
-        Action<double> progress,CancellationToken cancellation,long? frameCount=null,string? transfer=null)
+        Action<double> progress,CancellationToken cancellation,long? frameCount=null,string? transfer=null,Action<double>? encoderSpeed=null)
     {
         var arguments=VideoExportCommands.Normalize(input,output,filter,start,sourceDuration,duration,motion,width,height,fps,keepAudio,frameCount,transfer);
-        return RunFfmpegAsync(executable,arguments,duration,progress,cancellation,"FFmpeg không dựng được canvas hoặc chuyển động. Kiểm tra libx264.");
+        return RunFfmpegAsync(executable,arguments,duration,progress,cancellation,"FFmpeg không dựng được canvas hoặc chuyển động. Kiểm tra libx264.",encoderSpeed:encoderSpeed);
     }
 
     private static async Task RenderCameraAsync(string ffmpeg,string input,string output,VideoCamera camera,
@@ -329,31 +329,7 @@ internal static class VideoTrimExport
             cancellation,"FFmpeg không xuất được track chú thích. Kiểm tra bộ mã hóa libx264.");
     }
 
-    internal static async Task RunFfmpegAsync(string executable,IReadOnlyList<string> arguments,TimeSpan duration,
-        Action<double> progress,CancellationToken cancellation,string errorMessage,string? workingDirectory=null)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        var settings=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        if(workingDirectory!=null)settings.WorkingDirectory=workingDirectory;
-        foreach(var argument in new[]{"-nostdin","-hide_banner","-loglevel","error","-progress","pipe:1"}.Concat(arguments))
-            settings.ArgumentList.Add(argument);
-        using var process=Process.Start(settings)??throw new IOException("Không khởi động được FFmpeg.");
-        using var registration=cancellation.Register(()=>{
-            try{if(!process.HasExited)process.Kill(entireProcessTree:true);}
-            catch(Exception error) when(error is InvalidOperationException or System.ComponentModel.Win32Exception){App.Log(error);}
-        });
-        var errors=process.StandardError.ReadToEndAsync();
-        while(await process.StandardOutput.ReadLineAsync() is {} line){
-            if(line.StartsWith("out_time_us=",StringComparison.Ordinal)
-                &&long.TryParse(line.AsSpan(12),NumberStyles.Integer,CultureInfo.InvariantCulture,out long time))
-                progress(Math.Clamp(time/(duration.TotalSeconds*1_000_000),0,1));
-        }
-        await process.WaitForExitAsync();
-        cancellation.ThrowIfCancellationRequested();
-        if(process.ExitCode!=0){
-            string details=(await errors).Trim();App.Log(new IOException(details));
-            throw new IOException(errorMessage+" "+(details.Length>1500?details[^1500..]:details));
-        }
-        await errors;
-    }
+    internal static Task RunFfmpegAsync(string executable,IReadOnlyList<string> arguments,TimeSpan duration,
+        Action<double> progress,CancellationToken cancellation,string errorMessage,string? workingDirectory=null,Action<double>? encoderSpeed=null) =>
+        VideoFfmpegRunner.RunAsync(executable,arguments,duration,progress,cancellation,errorMessage,workingDirectory,encoderSpeed);
 }

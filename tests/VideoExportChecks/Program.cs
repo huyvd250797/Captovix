@@ -25,6 +25,10 @@ try{
         "-map","[v]","-map","[a]","-threads","1","-c:v","libx264","-c:a","aac",input]);
     var clips=new[]{new VideoRange(S(2),S(3)){Number=3},new VideoRange(S(.2),S(.8)){Number=1},new VideoRange(S(1),S(1.7)){Number=2,Motion=new(){Speed=2,Hold=S(.2)}}};
     var project=new VideoProject(VideoProject.CurrentVersion,input,VideoSourceIdentity.Read(input),S(3),clips,S(0),0);
+    var quickTimeline=new VideoTimeline(project with{Clips=[new(S(0),S(3)){Number=1}],Position=S(0),SelectedClip=0,NextClipNumber=2});
+    Check(quickTimeline.TrimRange(S(.25),S(2.5),S(.03))&&quickTimeline.Project.Duration==S(2.25),"Quick trim applies both endpoints in one transaction");
+    Check(quickTimeline.Undo()&&quickTimeline.Project.Duration==S(3)&&quickTimeline.Redo()&&quickTimeline.Project.Duration==S(2.25),"Quick trim shares Studio undo/redo");
+    Check(!quickTimeline.TrimRange(S(0),S(2.5),S(.03)),"Quick trim rejects range outside selected source");
     TimeSpan offset=S(0);
     for(int i=0;i<clips.Length;i++){
         var clip=clips[i];long frames=VideoExportTiming.Frames(offset,clip.Duration,30);
@@ -68,10 +72,60 @@ try{
     Check(pcm.Length/2/48000d>=offset.TotalSeconds-.04&&pcm.Length/2/48000d<offset.TotalSeconds+.06,"Output audio duration matches edited timeline");
     long accumulated=0;TimeSpan time=S(0);for(int i=0;i<1000;i++){var length=S(.043);accumulated+=VideoExportTiming.Frames(time,length,29.97);time+=length;}
     Check(accumulated==VideoExportTiming.FrameAt(time,29.97),"1000 cuts accumulate no frame rounding drift");
+    var classic = new VideoCanvasLayout(VideoAspect.Classic);
+    Check(classic.OutputSize(1920,1080)==(1440,1080), "4:3 canvas uses even output dimensions");
+    var flip = VideoCanvasGeometry.Create(VideoCanvasLayout.Default,new(FlipHorizontal:true),160,90,160,90);
+    Check(flip.Filter(160,90,"#000000").Contains("hflip"),"Horizontal flip survives identity-canvas optimization");
+    string gop = Path.Combine(root,"gop.mp4"), second = Path.Combine(root,"source 'two'.mp4");
+    foreach (string target in new[] {gop,second})
+        Run(["-f","lavfi","-i","testsrc2=size=160x90:rate=10:duration=3","-c:v","libx264",
+            "-g","10","-bf","0","-sc_threshold","0","-pix_fmt","yuv420p","-threads","1",target]);
+    string copied = Path.Combine(root,"smart.mp4");
+    var cut = new VideoRange(S(1), S(2));
+    var streamProject = new VideoProject(VideoProject.CurrentVersion,gop,VideoSourceIdentity.Read(gop),S(3),[cut],S(0),0);
+    var progress = new Progress<double>();
+    Check(await VideoSmartExport.TryStreamCopyAsync(streamProject,copied,[cut],progress,CancellationToken.None),
+        "Keyframe-aligned closed GOP trim streams without re-encoding");
+    byte[] copyHash = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(copied));
+    Check(!await VideoSmartExport.TryStreamCopyAsync(streamProject,copied,[cut with{Start=S(1.1)}],progress,CancellationToken.None)
+        && copyHash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(copied))),
+        "Non-keyframe trim falls back without touching the previous export");
+    Check(!await VideoSmartExport.TryStreamCopyAsync(streamProject,copied,[cut with{Layout=new(FlipHorizontal:true)}],
+        progress,CancellationToken.None), "Video transforms bypass stream copy");
+    var concatClips = new[] { new VideoRange(S(0),S(3)), new VideoRange(S(0),S(3)){SourceIndex=1} };
+    var concatProject = streamProject with { Clips=concatClips, AdditionalSources=[new(second,VideoSourceIdentity.Read(second),S(3))] };
+    Check(await VideoSmartExport.TryStreamCopyAsync(concatProject,copied,concatClips,progress,CancellationToken.None),
+        "Compatible whole-clip concatenation handles spaces and apostrophes");
+    var audioClip = new VideoRange(S(0),S(3));
+    var audioProject = project with { Clips=[audioClip],AudioTracks=[new(VideoAudioLane.Original){Volume=0}] };
+    Check(await VideoSmartExport.TryStreamCopyAsync(audioProject,copied,[audioClip],progress,CancellationToken.None),
+        "Audio-only edit renders audio and copies the untouched video");
+    var muted = Run(["-i",copied,"-vn","-ac","1","-f","s16le","pipe:1"]);
+    Check(muted.Length>0 && muted.All(sample=>sample==0),"Audio-only export applies the requested mute");
+    using (var canceled = new CancellationTokenSource())
+    {
+        canceled.Cancel();
+        try
+        {
+            await VideoSmartExport.TryStreamCopyAsync(concatProject,copied,concatClips,progress,canceled.Token);
+            throw new Exception("Cancel must interrupt stream-copy preflight.");
+        }
+        catch (OperationCanceledException) { Check(true,"Canceled stream-copy preflight does not publish"); }
+    }
+    string vfr = Path.Combine(root,"vfr.mp4");
+    Run(["-f","lavfi","-i","testsrc2=size=160x90:rate=30:duration=1","-vf","select='not(mod(n,5))+not(mod(n,7))'",
+        "-fps_mode","vfr","-c:v","libx264","-threads","1",vfr]);
+    var timestamps = await VideoFrameNavigation.ReadAsync(vfr,S(0),S(1),CancellationToken.None);
+    Check(timestamps.Length>5 && timestamps.Zip(timestamps.Skip(1),(a,b)=>Math.Round((b-a).TotalMilliseconds)).Distinct().Count()>1,
+        "FFprobe reads genuinely variable frame intervals");
+    Check(VideoFrameNavigation.Neighbor(timestamps,timestamps[3],S(0),S(1),1)==timestamps[4] &&
+        VideoFrameNavigation.Neighbor(timestamps,timestamps[3],S(0),S(1),-1)==timestamps[2],
+        "Frame navigation selects adjacent VFR timestamps in both directions");
     Console.WriteLine($"{checks} real export checks passed");
 }finally{Directory.Delete(root,true);}
 
 namespace Captovix{
+    internal static class App{ internal static void Log(Exception error)=>Console.Error.WriteLine(error.Message); }
     internal static class VideoTrimExport{
         internal static string? FindFfmpeg()=>Environment.GetEnvironmentVariable("FFMPEG_EXE")??(OperatingSystem.IsWindows()?Path.GetFullPath("media-engine/ffmpeg.exe"):"/usr/bin/ffmpeg");
     }

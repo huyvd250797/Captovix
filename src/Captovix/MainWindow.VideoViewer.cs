@@ -18,9 +18,9 @@ public partial class MainWindow
     private void SkipVideo(double seconds){if(VideoCanEdit&&_timeline is {} timeline)SeekVideoProject(TimeSpan.FromSeconds(Math.Clamp(timeline.Project.Position.TotalSeconds+seconds,0,timeline.Project.Duration.TotalSeconds)));}
     private void OpenVideoExportFolder_Click(object sender,RoutedEventArgs e){if(_lastVideoExport==null)return;try{var info=new ProcessStartInfo("explorer.exe"){UseShellExecute=true};info.ArgumentList.Add("/select,");info.ArgumentList.Add(_lastVideoExport);Process.Start(info);}catch(Exception error){App.Log(error);SetStatus("Chưa mở được thư mục: "+error.Message);}}
     private void InitializeViewerControls(){
-        void Reveal(){VideoTools.Opacity=1;VideoTools.IsHitTestVisible=true;VideoViewport.Cursor=Cursors.Arrow;_viewerIdle.Stop();if(!_videoStudio&&_videoFullscreen==null&&_videoItem!=null)_viewerIdle.Start();}
-        PreviewMouseMove+=(_,_)=>{if(_videoItem!=null&&!_videoStudio)Reveal();};VideoHost.PreviewMouseMove+=(_,_)=>Reveal();VideoHost.PreviewMouseDown+=(_,_)=>Reveal();VideoTools.PreviewMouseMove+=(_,_)=>Reveal();VideoTools.PreviewKeyDown+=(_,_)=>Reveal();
-        _viewerIdle.Tick+=(_,_)=>{_viewerIdle.Stop();if(_videoStudio||_videoFullscreen!=null )return;if(Mouse.Captured!=null){_viewerIdle.Start();return;}VideoTools.Opacity=0;VideoTools.IsHitTestVisible=false;VideoViewport.Cursor=Cursors.None;};
+        void Reveal(){VideoTools.Opacity=1;VideoTools.IsHitTestVisible=true;VideoViewport.Cursor=Cursors.Arrow;_viewerIdle.Stop();if(!_videoStudio&&!_quickVideo&&_videoFullscreen==null&&_videoItem!=null&&VideoHost.IsVisible)_viewerIdle.Start();}
+        PreviewMouseMove+=(_,_)=>{if(_videoItem!=null&&!_videoStudio&&VideoHost.IsMouseOver)Reveal();};VideoHost.PreviewMouseMove+=(_,_)=>Reveal();VideoHost.PreviewMouseDown+=(_,_)=>Reveal();VideoTools.PreviewMouseMove+=(_,_)=>Reveal();VideoTools.PreviewKeyDown+=(_,_)=>Reveal();
+        _viewerIdle.Tick+=(_,_)=>{_viewerIdle.Stop();if(_videoStudio||_quickVideo||_videoFullscreen!=null )return;if(Mouse.Captured!=null){_viewerIdle.Start();return;}VideoTools.Opacity=0;VideoTools.IsHitTestVisible=false;VideoViewport.Cursor=Cursors.None;};
         InitializeVideoButtons();
         VideoTools.IsVisibleChanged+=(_,_)=>Reveal();
     }

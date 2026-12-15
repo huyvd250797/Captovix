@@ -18,8 +18,10 @@ public partial class MainWindow
     private CancellationTokenSource? _videoExportCancellation;
     private bool _videoReady,_videoProjectDirty,_syncVideoSeek,_videoProjectReadError;
     private DateTime _videoSaveAfter;
+    private (VideoTimeline Timeline,VideoProject Project,MediaItem Item,Task Write)? _videoAutosaveWork;
     private long? _holdClock;
     private bool _videoDecoderSuspended;
+    private bool _videoDetaching,_videoPosterFailed;
     private CancellationTokenSource? _videoPosterWork;
     private TimeSpan _holdStart;
     private TimeSpan? _queuedVideoSeek;
@@ -91,7 +93,8 @@ public partial class MainWindow
     private void OpenVideoMedia(bool resume=false)
     {
         CancelVideoPoster();
-        _videoDecoderSuspended=false;
+        _videoPosterFailed=false;
+        _videoDecoderSuspended=false;_previousVideoTracks=null;_videoCanvasKey=null;
         _previewSourceIndex=_timeline?.Selected.SourceIndex??0;
         var input=_timeline?.Project.Input(_previewSourceIndex);
         _videoSource=input?.Path??_videoItem?.FilePath;
@@ -123,6 +126,10 @@ public partial class MainWindow
 
     private void DetachVideoProject()
     {
+        _videoDetaching=true;
+        try{
+        CompleteVideoAutosave(wait:true,report:false);
+        ClearQuickTrimPreview();
         _videoSeekWork?.Abort();
         _videoSeekWork=null;
         _queuedVideoSeek=null;
@@ -147,8 +154,9 @@ public partial class MainWindow
         _videoReady=false;
         UpdateVideoWorkspace();
         _videoProjectDirty=false;_videoProjectReadError=false;
-        _videoCanvasKey=null;_previousVideoTracks=null;ClearVideoVisuals();
+        _videoCanvasKey=null;_previousVideoTracks=null;ClearVideoVisuals();VideoCanvasSurface.Visibility=Visibility.Hidden;
         RefreshVideoControls();
+        }finally{_videoDetaching=false;_videoPosterFailed=false;}
     }
 
     private void CancelVideoPoster()
@@ -162,43 +170,64 @@ public partial class MainWindow
         VideoPreview.Visibility=Visibility.Visible;
     }
 
+    // Idle preview is optional; decoder ownership is not. Close native media before
+    // starting the bounded poster job, including when source/FFmpeg is unavailable.
+    private void ReleaseVideoDecoderForIdle()
+    {
+        _resumeAfterVideoOpen=false;
+        if(_videoReady&&VideoPreview.NaturalVideoWidth>0&&VideoPreview.NaturalVideoHeight>0)
+            _videoDecodedSize=(VideoPreview.NaturalVideoWidth,VideoPreview.NaturalVideoHeight);
+        _videoDecoderSuspended=true;_videoReady=false;
+        VideoPreview.Close();VideoPreview.Source=null;VideoPreview.Visibility=Visibility.Collapsed;
+        ClearVideoAudio();ReleaseCameraPreview();ClearVideoVisuals();
+        _videoCanvasKey=null;VideoCanvasSurface.Visibility=Visibility.Hidden;
+        if(!_videoProjectDirty)_videoTimer.Stop();
+    }
+
     private async void SuspendVideoDecoder()
     {
-        if(_videoPosterWork!=null||_videoStudio||!_videoReady||_playing||_timeline is not {} timeline||_videoSource is not {} path)return;
+        if(_videoPosterWork!=null||_videoStudio||_videoStudioExiting||_videoDetaching||_videoDecoderSuspended||_quickVideo||_videoFullscreen!=null||_playing||_timeline is not {} timeline)return;
         var project=timeline.Project;
+        var path=project.Input(timeline.Selected.SourceIndex).Path;
         var (_,at)=timeline.Map(project.Position);
         if(at>=timeline.Selected.End)at=LastVideoFrame(timeline.Selected);
+        var (maxWidth,maxHeight)=StudioPosterBudget.Size(VideoOverlay.ActualWidth,VideoOverlay.ActualHeight);
+        ReleaseVideoDecoderForIdle();
         using var token=new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        _videoPosterWork?.Cancel();
         _videoPosterWork=token;
         try{
-            var bytes=await ReadVideoFrameAsync(path,at,3840,2160,token.Token);
+            RefreshVideoControls();
+            // Avoid launching a process for an invalid/replaced source, and do not
+            // hold the UI thread while probing or decoding frames.
+            if(!File.Exists(path)||!_verifiedVideoSources.Contains(path))throw new IOException("Nguồn xem trước chưa được xác minh.");
+            var bytes=await ReadVideoFrameAsync(path,at,maxWidth,maxHeight,token.Token);
             var camera=project.Cameras.GetValueOrDefault(timeline.Selected.SourceIndex);
             byte[]? cameraBytes=null;
             if(camera is {Visible:true}&&camera.At(at) is {} cameraAt&&File.Exists(camera.Path)){
                 try{cameraBytes=await ReadVideoFrameAsync(camera.Path,cameraAt,640,480,token.Token);}
                 catch(Exception error) when(error is not OperationCanceledException){App.Log(error);}
             }
-            if(_videoStudio||_playing||_timeline?.Project!=project||token.IsCancellationRequested)return;
-            var poster=DecodePoster(bytes);
-            if(cameraBytes!=null){
-                CameraPausedFrame.Source=DecodePoster(cameraBytes);
-                CameraPausedFrame.Visibility=Visibility.Visible;
-            }
-            VideoPausedFrame.Width=VideoPreview.Width;
-            VideoPausedFrame.Height=VideoPreview.Height;
-            VideoPausedFrame.Source=poster;
-            VideoPausedFrame.Visibility=Visibility.Visible;
-            VideoPreview.Visibility=Visibility.Collapsed;
-            _videoDecoderSuspended=true;
-            _videoReady=false;
-            VideoPreview.Close();
-            VideoPreview.Source=null;
-            if(!_videoProjectDirty)_videoTimer.Stop();
+            System.Windows.Media.Imaging.BitmapFrame? poster=null,cameraPoster=null;
+            await StaImageWorker.Run(()=>{
+                token.Token.ThrowIfCancellationRequested();poster=DecodePoster(bytes);
+                if(cameraBytes!=null)cameraPoster=DecodePoster(cameraBytes);
+            });
+            if(!ReferenceEquals(_videoPosterWork,token)||_videoStudio||_videoStudioExiting||_videoDetaching||_quickVideo||_playing||!_videoDecoderSuspended||!ReferenceEquals(_timeline?.Project,project)||token.IsCancellationRequested)return;
+            if(poster==null)return;
+            if(_videoDecodedSize.Width<=0||_videoDecodedSize.Height<=0)_videoDecodedSize=(poster.PixelWidth,poster.PixelHeight);
+            if(cameraPoster!=null){CameraPausedFrame.Source=cameraPoster;CameraPausedFrame.Visibility=Visibility.Visible;}
+            VideoPausedFrame.Width=_videoDecodedSize.Width;VideoPausedFrame.Height=_videoDecodedSize.Height;
+            VideoPausedFrame.Source=poster;VideoPausedFrame.Visibility=Visibility.Visible;
+            _videoCanvasKey=null;_previousVideoTracks=null;
             RefreshVideoControls();
-        }catch(OperationCanceledException){}
-        catch(Exception error){App.Log(error);}
-        finally{if(ReferenceEquals(_videoPosterWork,token))_videoPosterWork=null;}
+        }catch(OperationCanceledException){if(ReferenceEquals(_videoPosterWork,token))_videoPosterFailed=true;}
+        catch(Exception error){if(ReferenceEquals(_videoPosterWork,token)){_videoPosterFailed=true;SetStatus("Chưa tạo được ảnh xem trước. Bấm Phát để mở lại video.");}App.Log(error);}
+        finally{
+            if(ReferenceEquals(_videoPosterWork,token)){
+                _videoPosterWork=null;
+                // No failed poster may resurrect a live camera or video decoder.
+            }
+        }
     }
 
     private static System.Windows.Media.Imaging.BitmapFrame DecodePoster(byte[] bytes)
@@ -212,7 +241,7 @@ public partial class MainWindow
 
     private void Video_Opened(object sender,RoutedEventArgs e)
     {
-        if(_videoItem is not {} item||_videoSource==null||!VideoPreview.NaturalDuration.HasTimeSpan)return;
+        if(_videoDetaching||_videoDecoderSuspended||VideoPreview.Source==null||_videoItem is not {} item||_videoSource==null||!VideoPreview.NaturalDuration.HasTimeSpan)return;
         var duration=VideoPreview.NaturalDuration.TimeSpan;
         if(duration<=TimeSpan.Zero||VideoPreview.NaturalVideoWidth<=0){
             SetStatus("Video nguồn không có khung hình phát được.");
@@ -254,6 +283,7 @@ public partial class MainWindow
         SeekVideoMedia();
         if(_resumeAfterVideoOpen){_resumeAfterVideoOpen=false;StartVideoPlayback();}
         RefreshVideoControls();
+        if(!_playing&&!_videoStudio&&!_quickVideo&&_videoFullscreen==null)SuspendVideoDecoder();
     }
 
     private void Video_Ended(object sender,RoutedEventArgs e)
@@ -263,6 +293,8 @@ public partial class MainWindow
 
     private void Video_Failed(object sender,ExceptionRoutedEventArgs e)
     {
+        if(_videoDetaching||_videoDecoderSuspended||VideoPreview.Source==null)return;
+        ClearQuickTrimPreview();
         _videoReady=_resumeAfterVideoOpen=false;
         SetVideoPlaying(false);
         RefreshVideoControls();
@@ -271,6 +303,7 @@ public partial class MainWindow
 
     private void TickVideoProject()
     {
+        if(_videoStudioExiting||_videoDetaching)return;
         if(_videoReady&&_playing){
             if(_holdClock is long clock&&_timeline is {} timeline){
                 var local=_holdStart+System.Diagnostics.Stopwatch.GetElapsedTime(clock);
@@ -281,15 +314,16 @@ public partial class MainWindow
                 UpdateVideoPosition();
             }else AdvanceVideo(VideoPreview.Position);
         }
-        if(!_playing&&_videoProjectDirty&&DateTime.UtcNow>=_videoSaveAfter)FlushVideoProject(false);
-        if(!_playing&&!_videoProjectDirty){_videoTimer.Stop();if(!_videoStudio&&_videoFullscreen==null&&_videoPosterWork==null)SuspendVideoDecoder();}
+        CompleteVideoAutosave(wait:false,report:false);
+        if(!_playing&&_videoProjectDirty&&DateTime.UtcNow>=_videoSaveAfter)StartVideoAutosave();
+        if(!_playing&&!_videoProjectDirty){_videoTimer.Stop();if(!_quickVideo&&!_videoStudio&&_videoFullscreen==null&&_videoPosterWork==null)SuspendVideoDecoder();}
     }
 
     private void AdvanceVideo(TimeSpan sourcePosition)
     {
         if(_timeline is not {} timeline)return;
         var clip=timeline.Selected;
-        if(sourcePosition<clip.Start)return;
+        if(sourcePosition<clip.Start||FinishQuickTrimPreview(timeline,sourcePosition))return;
         int index=timeline.Project.SelectedClip;
         if(sourcePosition>=clip.End){
             if(clip.Timing.Hold>TimeSpan.Zero){
@@ -345,7 +379,8 @@ public partial class MainWindow
     private void SetVideoPlaying(bool playing)
     {
         _playing=playing;
-        if(playing)_videoTimer.Start();
+        _videoTimer.Interval=TimeSpan.FromMilliseconds(playing?45:250);
+        if(playing){CloseQuickHover();_videoPosterFailed=false;_videoTimer.Start();}
         if(!playing)_holdClock=null;
         SyncVideoAudio(force:true);
         var name=playing?"Tạm dừng":"Phát";
@@ -380,6 +415,7 @@ public partial class MainWindow
     private void SeekVideoProject(TimeSpan position)
     {
         if(!VideoCanEdit||_timeline is not {} timeline)return;
+        ClearQuickTrimPreview();
         _videoSeekWork?.Abort();
         _videoSeekWork=null;
         _queuedVideoSeek=null;
@@ -396,6 +432,8 @@ public partial class MainWindow
     {
         if(_timeline is not {} timeline)return;
         if(_videoDecoderSuspended){OpenVideoMedia();return;}
+        if(_videoPosterWork!=null)CancelVideoPoster();
+        _videoPosterFailed=false;
         var project=timeline.Project;
         var clip=timeline.Selected;
         if(clip.SourceIndex!=_previewSourceIndex||!SamePath(project.Input(clip.SourceIndex).Path,_videoSource??"")){OpenVideoMedia();return;}
@@ -420,6 +458,7 @@ public partial class MainWindow
 
     private void UpdateVideoPosition()
     {
+        if(_videoStudioExiting||_videoDetaching)return;
         SyncFullscreenControls();
         var project=_timeline?.Project;
         _syncVideoSeek=true;
@@ -427,7 +466,8 @@ public partial class MainWindow
             VideoViewerSeek.Maximum=VideoSeek.Maximum=project?.Duration.TotalSeconds??0;
             VideoViewerSeek.Value=VideoSeek.Value=project?.Position.TotalSeconds??0;
         }finally{_syncVideoSeek=false;}
-        if(_videoStudio)VideoStrip.Show(project,_selectedVideoTrack);
+        if(_videoStudio||_quickVideo)VideoStrip.Show(project,_selectedVideoTrack);
+        if(_quickVideo)SyncQuickVideo(project);
         SyncVideoAudio();
         UpdateVideoMarks();
         VideoViewerTime.Text=VideoTime.Text=project==null?"":$"{VideoTimecode.Format(project.Position)} / {VideoTimecode.Format(project.Duration)} · Đoạn {project.Clips[project.SelectedClip].Number}";
@@ -438,7 +478,7 @@ public partial class MainWindow
         bool editable=VideoCanEdit;
         VideoPlaybackButton.IsEnabled=editable&&(_videoReady||_videoDecoderSuspended);
         VideoFullscreenButton.IsEnabled=editable&&(_videoReady||_videoDecoderSuspended);
-        VideoStudioButton.IsEnabled=editable;
+        VideoStudioButton.IsEnabled=editable;QuickVideoButton.IsEnabled=editable;QuickVideoPanel.IsEnabled=editable;
         VideoMarkTools.IsEnabled=editable&&_videoReady;
         VideoInspector.IsEnabled=VideoExportClipButton.IsEnabled=editable;
         VideoAddClipButton.IsEnabled=editable&&!_addingVideoClips;
@@ -446,10 +486,11 @@ public partial class MainWindow
         VideoDeleteClipButton.IsEnabled=editable&&_timeline!.Project.Clips.Length>1;
         VideoUndoButton.IsEnabled=editable&&_timeline!.CanUndo;
         VideoRedoButton.IsEnabled=editable&&_timeline!.CanRedo;
+        VideoViewerExportButton.IsEnabled=editable;
         VideoSaveProjectButton.IsEnabled=_timeline!=null&&_videoExportCancellation==null;
         VideoRelinkButton.IsEnabled=_videoItem!=null&&_videoExportCancellation==null;
         VideoCueVisible.IsChecked=_timeline?.Project.ShowCues??true;
-        VideoMarkersButton.Visibility=_videoReady&&_videoItem?.RecordingCues?.Any(c=>c?.Kind=="marker")==true?Visibility.Visible:Visibility.Collapsed;
+        VideoMarkersButton.Visibility=(_videoReady||_videoDecoderSuspended)&&_videoItem?.RecordingCues?.Any(c=>c?.Kind=="marker")==true?Visibility.Visible:Visibility.Collapsed;
         ListenMicButton.Visibility=_videoSource!=null&&File.Exists(RecordingAudioFiles.PathFor(_videoSource,false))?Visibility.Visible:Visibility.Collapsed;
         ListenSystemButton.Visibility=_videoSource!=null&&File.Exists(RecordingAudioFiles.PathFor(_videoSource,true))?Visibility.Visible:Visibility.Collapsed;
         UpdateVideoPosition();
@@ -465,6 +506,7 @@ public partial class MainWindow
     private void ExecuteVideoEdit(string? command)
     {
         if(!RequireLicense()||!VideoCanEdit||_timeline is not {} timeline)return;
+        if((command is "split" or "in" or "out" or "delete" or "delete-clip")&&!QuickTimingAllowed())return;
         PauseVideoForEditing();
         if(command=="delete"&&_selectedVideoTrack is Guid track&&timeline.Project.Tracks.Any(item=>item.Id==track)){
             DeleteVideoTrack();
@@ -501,8 +543,44 @@ public partial class MainWindow
         _videoTimer.Start();
     }
 
+    private void StartVideoAutosave()
+    {
+        if(_videoAutosaveWork!=null||!_videoProjectDirty||_videoItem is not {} item||_timeline is not {} timeline)return;
+        try{
+            var project=timeline.Project;
+            var path=VideoAutosavePath(item.Id);
+            // Timeline edits replace the project record and its arrays. Clone the mutable camera map.
+            var snapshot=project with{Cameras=new(project.Cameras)};
+            _videoAutosaveWork=(timeline,project,item,Task.Run(()=>WithSourceIdentity(snapshot).Save(path)));
+        }catch(Exception error){
+            App.Log(error);_videoSaveAfter=DateTime.UtcNow.AddSeconds(5);SavedLabel.Text="Chưa lưu được dự án";
+        }
+    }
+
+    private void CompleteVideoAutosave(bool wait,bool report)
+    {
+        if(_videoAutosaveWork is not {} pending||!wait&&!pending.Write.IsCompleted)return;
+        _videoAutosaveWork=null;
+        try{
+            // The worker does not dispatch to UI. Explicit close/switch may wait safely.
+            pending.Write.GetAwaiter().GetResult();
+            if(ReferenceEquals(_timeline,pending.Timeline)&&ReferenceEquals(_videoItem,pending.Item)
+                &&ReferenceEquals(_timeline.Project,pending.Project)){
+                _videoProjectDirty=false;SavedLabel.Text="✓ Đã tự lưu dự án";
+            }
+        }catch(Exception error){
+            App.Log(error);
+            if(ReferenceEquals(_timeline,pending.Timeline)&&ReferenceEquals(_videoItem,pending.Item)){
+                _videoProjectDirty=true;_videoSaveAfter=DateTime.UtcNow.AddSeconds(5);
+                SavedLabel.Text="Chưa lưu được dự án";
+                if(report)SetStatus("Không lưu được dự án video: "+error.Message);
+            }
+        }
+    }
+
     private bool FlushVideoProject(bool report=true)
     {
+        CompleteVideoAutosave(wait:true,report:report);
         if(!_videoProjectDirty||_videoItem is not {} item||_timeline is not {} timeline)return true;
         try{
             var project=WithSourceIdentity(timeline.Project);
@@ -532,6 +610,7 @@ public partial class MainWindow
                 if(save.ShowDialog(this)!=true)return;
                 path=save.FileName;
             }
+            CompleteVideoAutosave(wait:true,report:true);
             WithSourceIdentity(timeline.Project).Save(path);
             _videoProjectPath=path;
             FlushVideoProject(false);
@@ -645,10 +724,11 @@ public partial class MainWindow
                 return;
             }
         }
+        var options=_quickVideo?ChooseQuickExport(project,clips):new QuickExportOptions();if(options==null)return;
         var suffix=selectedOnly?$"-doan-{timeline.Selected.Number}":"-timeline";
         var save=new SaveFileDialog{Filter="Video MP4|*.mp4",DefaultExt=".mp4",FileName=SafeVideoName(item.Title)+suffix};
         if(save.ShowDialog(this)!=true)return;
-        if(project.Inputs.Any(input=>SamePath(input.Path,save.FileName))||_store.Items.Any(entry=>SamePath(entry.FilePath,save.FileName))){
+        if(project.Inputs.Any(input=>SamePath(input.Path,save.FileName))||project.Cameras.Values.Any(camera=>SamePath(camera.Path,save.FileName))||_store.Items.Any(entry=>SamePath(entry.FilePath,save.FileName))){
             SetStatus("Chọn tên hoặc thư mục khác để giữ video nguồn.");return;
         }
         using var cancellation=new CancellationTokenSource();
@@ -657,12 +737,31 @@ public partial class MainWindow
         VideoExportStatus.Visibility=Visibility.Visible;
         VideoExportLabel.Text="Đang xuất MP4 · 0%";
         RefreshVideoControls();
+        var exportClock = System.Diagnostics.Stopwatch.StartNew();
+        var exportDuration = TimeSpan.FromTicks(clips.Sum(clip => clip.Duration.Ticks));
+        double latestEncoderSpeed = 0;
+        var encoderSample = TimeSpan.Zero;
         try{
-            await VideoTrimExport.ExportAsync(project,save.FileName,clips,selectedOnly?timeline.Offset(project.SelectedClip):TimeSpan.Zero,new Progress<double>(value=>{
+            await ExportQuickProjectAsync(project,save.FileName,clips,selectedOnly?timeline.Offset(project.SelectedClip):TimeSpan.Zero,options,new Progress<double>(value=>{
                 if(_videoExportCancellation!=cancellation)return;
-                VideoExportProgress.Value=Math.Clamp(value,0,100);
-                VideoExportLabel.Text=$"Đang xuất MP4 · {VideoExportProgress.Value:0}%";
-            }),cancellation.Token);
+                VideoExportProgress.Value=Math.Max(VideoExportProgress.Value,Math.Clamp(value,0,100));
+                var percent = VideoExportProgress.Value;
+                var elapsed = exportClock.Elapsed.TotalSeconds;
+                var details = "";
+                if (percent >= 4 && percent < 100 && elapsed >= 2)
+                {
+                    var eta = TimeSpan.FromSeconds(Math.Min(86400, elapsed * (100 - percent) / percent));
+                    double speed = exportDuration.TotalSeconds * percent / (elapsed * 100);
+                    bool freshRate = encoderSample > TimeSpan.Zero && exportClock.Elapsed-encoderSample < TimeSpan.FromSeconds(2);
+                    string rate = freshRate ? $"Mã hóa {latestEncoderSpeed:0.0}×" : $"TB {speed:0.0}×";
+                    details = $" · Còn khoảng {VideoTimecode.Format(eta, false)} · {rate}";
+                }
+                VideoExportLabel.Text=$"Đang xuất MP4 · {percent:0}%{details}";
+            }),cancellation.Token,_quickVideo, rate =>
+            {
+                latestEncoderSpeed=rate;
+                encoderSample=exportClock.Elapsed;
+            });
             _lastVideoExport=save.FileName;VideoOpenExportFolder.Visibility=Visibility.Visible;
             SetStatus("Đã xuất video: "+save.FileName);
             if(AppDialog.Show(this,"Đã xuất MP4 thành công. Mở thư mục chứa video?","Xuất video",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)OpenVideoExportFolder_Click(this,new());

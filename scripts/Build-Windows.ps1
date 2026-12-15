@@ -32,15 +32,17 @@ foreach ($folder in @($payload,$releases)) {
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
 # Fail fast on shared WPF compiler errors before running dependent suites.
 python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'regression/compile-preflight')
-if ($LASTEXITCODE -ne 0) { throw 'Compile preflight failed; see artifacts/regression/compile-preflight. Regression not started.' }
+if ($LASTEXITCODE -ne 0) { throw 'Compile or Recovery publish preflight failed; see artifacts/regression/compile-preflight. Regression not started.' }
+$recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
+python scripts/Publish-Main.py --output $payload --logs (Join-Path $artifactRoot 'regression/publish-main')
+if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed; see publish-main logs. Regression not started.' }
+
 python scripts/Run-Regression.py --output (Join-Path $artifactRoot 'regression')
 if ($LASTEXITCODE -ne 0) { throw 'Regression failures; see artifacts/regression/report.json and per-suite logs.' }
-dotnet publish src/Captovix/Captovix.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $payload
-if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-$recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
-dotnet publish src/Captovix.Recovery/Captovix.Recovery.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -p:DebugType=None -p:DebugSymbols=false -o $recoveryPayload
-if ($LASTEXITCODE -ne 0) { throw 'Recovery Center publish failed.' }
-Copy-Item (Join-Path $recoveryPayload 'Captovix.Recovery.exe') $payload -Force
+$recoveryProof = Get-Content (Join-Path $artifactRoot 'regression/compile-preflight/RecoveryPublish/report.json') -Raw | ConvertFrom-Json
+$recoveryExe = Join-Path $recoveryPayload 'Captovix.Recovery.exe'
+if ($recoveryProof.status -ne 'PASS' -or $recoveryProof.version -ne $version -or (Get-FileHash -LiteralPath $recoveryExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $recoveryProof.sha256) { throw 'Recovery publish proof missing or executable changed.' }
+Copy-Item -LiteralPath $recoveryExe -Destination $payload -Force
 Copy-Item docs,licenses -Destination $payload -Recurse -Force
 Copy-Item media-engine/FFmpeg-LICENSE.txt,media-engine/FFmpeg-build.txt -Destination $payload -Force
 Copy-Item README.md,CHANGELOG.md,ROADMAP.md,THIRD-PARTY-NOTICES.txt -Destination $payload -Force

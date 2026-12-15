@@ -14,9 +14,16 @@ internal static class ProfessionalControls
     {
         // Preserve explicit dimensions for specialist previews, multi-line fields and custom controls.
         foreach(var c in Logical(root).OfType<Control>()){
-            if(c is Button b && double.IsNaN(b.Height)){b.MinHeight=FieldHeight;b.Padding=new Thickness(10,5,10,5);b.Margin=new Thickness(4);}
-            else if(c is ComboBox cb && double.IsNaN(cb.Height)){cb.Height=FieldHeight;cb.MinHeight=FieldHeight;cb.VerticalContentAlignment=VerticalAlignment.Center;cb.Margin=new Thickness(4);}
-            else if(c is TextBox tb && !tb.AcceptsReturn && double.IsNaN(tb.Height)){tb.Height=FieldHeight;tb.MinHeight=FieldHeight;tb.VerticalContentAlignment=VerticalAlignment.Center;tb.Margin=new Thickness(4);}
+            if(c is Button b && double.IsNaN(b.Height)){b.MinHeight=Math.Max(b.MinHeight,FieldHeight);b.Padding=new Thickness(10,5,10,5);b.Margin=new Thickness(4);}
+            else if(c is ComboBox cb){if(double.IsNaN(cb.Height)||cb.Height<36)cb.Height=FieldHeight;cb.MinHeight=Math.Max(cb.MinHeight,FieldHeight);cb.VerticalContentAlignment=VerticalAlignment.Center;cb.Margin=new Thickness(4);cb.FontSize=13;}
+            else if(c is TextBox tb){
+                if (!tb.AcceptsReturn && tb.ReadLocalValue(FrameworkElement.StyleProperty)==DependencyProperty.UnsetValue &&
+                    (root.TryFindResource("SettingsTextField")??Application.Current?.TryFindResource("SettingsTextField")) is Style style) tb.Style=style;
+                tb.FontSize=14;tb.FontFamily=new FontFamily("Segoe UI");tb.Padding=new Thickness(9,4,9,4);tb.VerticalContentAlignment=VerticalAlignment.Center;
+                // Use natural measurement, especially for wrapped URLs and fields with larger minimum height.
+                tb.Height=double.NaN;tb.MinHeight=Math.Max(FieldHeight,tb.MinHeight);if(tb.MaxHeight<tb.MinHeight)tb.MaxHeight=tb.MinHeight;tb.Margin=new Thickness(4);
+                tb.SetResourceReference(Control.ForegroundProperty,"Text");tb.SetResourceReference(TextBox.CaretBrushProperty,"Text");
+            }
             else if(c is CheckBox check && Equals(check.Style,root.TryFindResource("SettingsToggle")??Application.Current?.TryFindResource("SettingsToggle"))){check.MinHeight=36;check.Margin=new Thickness(4,3,4,3);}
         }
     }

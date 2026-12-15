@@ -49,10 +49,39 @@
   <Button x:Name="VideoPlaybackButton" Content="▶" Click="ToggleVideoPlayback_Click" ToolTip="Phát" AutomationProperties.Name="Phát"/>
   <Button x:Name="VideoBackButton" Content="↶ 10s" Click="VideoBack10_Click" ToolTip="Lùi 10 giây"/><Button x:Name="VideoForwardButton" Content="10s ↷" Click="VideoForward10_Click" ToolTip="Tiến 10 giây"/><Button x:Name="VideoViewerExportButton" Content="Xuất MP4" Click="ExportVideo_Click" Style="{StaticResource Primary}"/><Button x:Name="VideoOpenExportFolder" Content="Mở thư mục xuất" Click="OpenVideoExportFolder_Click" Visibility="Collapsed"/>
   <Button x:Name="VideoFullscreenButton" Content="⛶" Click="VideoFullscreen_Click" ToolTip="Toàn màn hình · F11" AutomationProperties.Name="Toàn màn hình"/>
-  <Button x:Name="VideoStudioButton" Content="Vào Studio" Click="VideoStudio_Click"/><Button x:Name="VideoThumbnailButton" Content="Ảnh Thư viện" Click="VideoThumbnail_Click"/>
+  <Button x:Name="QuickVideoButton" Content="Chỉnh sửa nhanh" Click="QuickVideo_Click" ToolTip="Cắt, ghép và chỉnh video ngay tại trình xem"/><Button x:Name="VideoStudioButton" Content="Vào Studio" Click="VideoStudio_Click"/><Button x:Name="VideoThumbnailButton" Content="Ảnh Thư viện" Click="VideoThumbnail_Click"/>
   <TextBlock x:Name="VideoViewerTime" Margin="8,0" VerticalAlignment="Center"/>
  </WrapPanel>
  <Slider x:Name="VideoViewerSeek" Margin="6,0" Style="{StaticResource PercentageSlider}" Minimum="0" Maximum="0" SmallChange="0.04" LargeChange="1" IsMoveToPointEnabled="True" ValueChanged="VideoSeek_Changed" AutomationProperties.Name="Tua video"/>
+ <Border x:Name="QuickVideoPanel" Visibility="Collapsed" CornerRadius="10" BorderThickness="1"
+         BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}" Padding="10,8" Margin="0,7,0,5">
+  <StackPanel>
+   <DockPanel Margin="3,0,3,7">
+    <TextBlock x:Name="QuickVideoSummary" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center"/>
+    <TextBlock Text="Chỉnh sửa nhanh" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   </DockPanel>
+   <Border Background="{DynamicResource Workspace}" CornerRadius="7" Padding="3">
+    <WrapPanel x:Name="QuickVideoTabs" KeyboardNavigation.DirectionalNavigation="Cycle">
+     <WrapPanel.Resources>
+      <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+       <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="11,4"/>
+       <Setter Property="Margin" Value="2"/><Setter Property="FontSize" Value="12"/>
+      </Style>
+     </WrapPanel.Resources>
+     <Button Content="Cắt" Tag="trim" Click="QuickVideoTab_Click"/>
+     <Button Content="Tách và ghép" Tag="split" Click="QuickVideoTab_Click"/>
+     <Button Content="Âm thanh" Tag="audio" Click="QuickVideoTab_Click"/>
+     <Button Content="Tốc độ" Tag="speed" Click="QuickVideoTab_Click"/>
+     <Button Content="Khung cắt" Tag="crop" Click="QuickVideoTab_Click"/>
+     <Button Content="Khung hình" Tag="frame" Click="QuickVideoTab_Click"/>
+     <Button Content="Mốc" Click="VideoMarkers_Click"/>
+    </WrapPanel>
+   </Border>
+   <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ContentControl x:Name="QuickVideoOptions" HorizontalContentAlignment="Stretch" Margin="1,5,1,0"/>
+   </ScrollViewer>
+  </StackPanel>
+ </Border>
  <WrapPanel x:Name="VideoStudioCommands" Visibility="Collapsed">
   <Button x:Name="VideoAddClipButton" Content="Thêm clip" Click="VideoAddClip_Click"/>
   <Button x:Name="VideoSplitButton" Content="Split" Tag="split" Click="VideoEdit_Click" ToolTip="Tách đoạn tại vạch phát"/>
@@ -220,7 +249,7 @@
        <WrapPanel><Button x:Name="VideoApplyTrackButton" Content="Áp dụng chú thích" Click="VideoApplyTrack_Click"/><Button x:Name="VideoDeleteTrackButton" Content="Xóa" Click="VideoDeleteTrack_Click"/></WrapPanel>
       </StackPanel>
       <TextBlock Text="Bố cục video" FontWeight="SemiBold" FontSize="15"/>
-      <TextBlock Text="Tỷ lệ canvas"/><ComboBox x:Name="VideoAspectPicker" AutomationProperties.Name="Tỷ lệ canvas" SelectionChanged="VideoCanvasChoice_Changed"><ComboBoxItem Content="Theo nguồn chính"/><ComboBoxItem Content="Ngang · 16:9"/><ComboBoxItem Content="Dọc · 9:16"/><ComboBoxItem Content="Vuông · 1:1"/></ComboBox>
+      <TextBlock Text="Tỷ lệ canvas"/><ComboBox x:Name="VideoAspectPicker" AutomationProperties.Name="Tỷ lệ canvas" SelectionChanged="VideoCanvasChoice_Changed"><ComboBoxItem Content="Theo nguồn chính"/><ComboBoxItem Content="Ngang · 16:9"/><ComboBoxItem Content="Dọc · 9:16"/><ComboBoxItem Content="Vuông · 1:1"/><ComboBoxItem Content="Ngang · 4:3"/></ComboBox>
       <TextBlock Text="Hiển thị"/><ComboBox x:Name="VideoFitPicker" AutomationProperties.Name="Vừa khung hoặc phủ kín" SelectionChanged="VideoCanvasChoice_Changed"><ComboBoxItem Content="Vừa khung · Fit"/><ComboBoxItem Content="Phủ kín · Fill"/></ComboBox>
       <TextBlock Text="Màu nền · #RRGGBB"/><TextBox x:Name="VideoBackgroundField" MaxLength="7" AutomationProperties.Name="Màu nền"/>
       <WrapPanel><Button Content="Đen" Tag="#000000" Click="VideoBackground_Click"/><Button Content="Trắng" Tag="#FFFFFF" Click="VideoBackground_Click"/><Button Content="Xanh đậm" Tag="#26364B" Click="VideoBackground_Click"/></WrapPanel>
@@ -372,7 +401,7 @@
     <TextBlock x:Name="WorkflowStatus" Text="" TextWrapping="Wrap" Margin="5,10" Foreground="{DynamicResource AccentText}"/>
    </StackPanel>
   </Border>
-     <Expander x:Name="HotkeysSettingsView" IsExpanded="True" Header="Phím tắt &amp; chạy nền"><StackPanel Margin="8"><TextBlock Text="Phím chụp" FontWeight="SemiBold" Margin="2,0,2,6"/><StackPanel x:Name="HotkeyRows"/><Expander Header="Phím công cụ" IsExpanded="True" Margin="0,8"><StackPanel x:Name="ToolHotkeyRows"/></Expander>
+     <Expander x:Name="HotkeysSettingsView" IsExpanded="True" Header="Phím tắt &amp; chạy nền"><StackPanel Margin="8"><TextBlock Text="Phím chụp" FontWeight="SemiBold" Margin="2,0,2,6"/><StackPanel x:Name="HotkeyRows"/><Expander Header="Phím công cụ" IsExpanded="True" Margin="0,8"><StackPanel x:Name="ToolHotkeyRows"/></Expander><CheckBox x:Name="MorphingToggle" Style="{StaticResource SettingsToggle}" Content="Chuyển đổi đối tượng thông minh" Checked="Morphing_Changed" Unchecked="Morphing_Changed" ToolTip="Giữ màu, viền và kích thước khi chọn công cụ khác."/>
       <StackPanel><CheckBox Style="{StaticResource SettingsToggle}" x:Name="CloseToTrayToggle" Content="Đóng xuống khay"/><CheckBox Style="{StaticResource SettingsToggle}" x:Name="StartWindowsToggle" Content="Khởi động cùng Windows"/><CheckBox Style="{StaticResource SettingsToggle}" x:Name="StartTrayToggle" Visibility="Collapsed"/></StackPanel>
       <TextBlock Text="Mở app thủ công luôn hiển thị Editor. Khởi động cùng Windows không tự chụp." Foreground="{DynamicResource Muted}" Margin="5"/>
      <WrapPanel><Button Content="Khôi phục mặc định" Click="ResetWorkflow_Click"/><Button Content="Lưu phím tắt" Click="SaveWorkflow_Click"/></WrapPanel></StackPanel></Expander>

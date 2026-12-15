@@ -45,6 +45,8 @@ public partial class MainWindow : Window
         _store.Items.CollectionChanged+=(_,_)=>{if(_libraryRefreshHold==0)RebuildRecent();};CountLabel.Text=$"{_recentItems.Count}/{_store.Items.Count}";
         InitializeShell();InitializeLibraryProjects();InitializeComposition();InitializeToolOrder();InitializeIcons();InitializeVideoTools();InitializeVideoAudio();InitializeStudioAccess();InitializeViewerControls();IsVisibleChanged+=(_,_)=>{if(IsVisible&&_fitMode&&_session!=null)Dispatcher.BeginInvoke(FitImage,DispatcherPriority.Loaded);};Loaded+=(_,_)=>Initialize();Closing+=Window_Closing;
         VideoStrip.SeekRequested+=SeekVideoProject;
+        VideoStrip.QuickHover+=QuickHoverFrame;
+        VideoStrip.QuickHoverEnded+=CloseQuickHover;
         VideoStrip.ClipSelected+=SelectVideoClip;
         VideoStrip.MoveRequested+=MoveVideoClip;
         VideoStrip.TrackSelected+=SelectVideoTrack;

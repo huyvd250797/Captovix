@@ -36,11 +36,12 @@ public partial class MainWindow
     private void ChooseOtherFavorite(Annotation style)
     {
         var next=style.Copy();if(!Enum.TryParse<EditorTool>(next.Kind.ToString(),out var tool))return;
+        if(TryMorphUserTool(tool,next.Kind,next))return;
         var ids=Surface.SelectedIds.ToArray();string? primary=Surface.SelectedId;bool retain=Surface.Selected?.Kind==next.Kind;
         var preset=AnnotationPreset.From("Mẫu đã lưu",next);
         var defaults=FocusStudio.Supports(next.Kind)?Surface.FocusDefaultsFor(next.Kind):TextStudio.IsText(next.Kind)?Surface.TextDefaultsFor(next.Kind):Surface.ShapeDefaults;
         preset.Apply(defaults);defaults.ObjectOpacity=next.ObjectOpacity;
         Surface.InkColor=next.Color;Surface.StrokeSize=next.Stroke;Surface.TextSize=next.FontSize;Surface.EffectSize=next.EffectSize;
-        if(retain)ChangeSelected(a=>{if(a.Kind==next.Kind){preset.Apply(a);a.ObjectOpacity=next.ObjectOpacity;}});_skipSavedStyle=true;try{SelectTool(tool);}finally{_skipSavedStyle=false;}if(retain)Surface.SelectIds(ids,primary);Surface.Refresh();SyncProperties();
+        if(retain)ChangeSelected(a=>{if(a.Kind==next.Kind){preset.Apply(a);a.ObjectOpacity=next.ObjectOpacity;}});_skipSavedStyle=true;try{SelectTool(tool);}finally{_skipSavedStyle=false;}if(retain)Surface.SelectIds(ids,primary);if(Surface.Selected is {} actual)_toolRecall.Remember(actual);else _toolRecall.Remember(next);Surface.Refresh();SyncProperties();
     }
 }

@@ -10,6 +10,21 @@ internal static class RecoveryProgram
     [STAThread]
     private static void Main(string[] args)
     {
+        // Non-interactive release gate: validate an isolated copy of the actual bundle.
+        // This path must never start recovery, touch user data, or display a dialog.
+        if (args.Length == 2 && args[0] == "--verify-bundle")
+        {
+            try
+            {
+                ApplicationConfiguration.Initialize();
+                var valid = VersionInfo.Current == args[1] && Environment.Is64BitProcess &&
+                    typeof(Form).Assembly.GetName().Version != null &&
+                    typeof(Velopack.Locators.WindowsVelopackLocator).Assembly.GetName().Version != null;
+                Environment.ExitCode = valid ? 0 : 2;
+            }
+            catch { Environment.ExitCode = 3; }
+            return;
+        }
         ApplicationConfiguration.Initialize();
         try
         {
