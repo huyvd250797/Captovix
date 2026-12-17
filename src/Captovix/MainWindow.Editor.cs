@@ -234,6 +234,7 @@ public partial class MainWindow
     private void Editor_KeyDown(object sender,KeyEventArgs e)
     {if(!LicenseRuntime.Full){e.Handled=true;return;}
         if(_keyEditors.Values.Any(v=>v.Key.IsKeyboardFocusWithin)||_toolKeyEditors.Values.Any(v=>v.Key.IsKeyboardFocusWithin))return;
+        if(HandleWorkspaceKeys(e))return;
         if(e.Key==Key.C&&MediaList.IsKeyboardFocusWithin&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){CopyLibrarySelection();e.Handled=true;return;}
         if(e.Key==Key.A&&MediaList.IsKeyboardFocusWithin&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){MediaList.SelectAll();e.Handled=true;return;}
         if(e.Key==Key.Delete&&MediaList.IsKeyboardFocusWithin){Delete_Click(sender,e);e.Handled=true;return;}

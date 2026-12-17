@@ -38,8 +38,8 @@ public partial class MainWindow
         MediaList.PreviewMouseLeftButtonDown+=(_,e)=>{_libraryDragItem=null;var source=e.OriginalSource as DependencyObject;if(Ancestor<System.Windows.Controls.Primitives.ScrollBar>(source)!=null||Ancestor<System.Windows.Controls.Primitives.Thumb>(source)!=null||Ancestor<Button>(source)!=null||Keyboard.Modifiers!=ModifierKeys.None)return;_libraryDragTick=Environment.TickCount64;_libraryDragStart=e.GetPosition(MediaList);_compositionDropTarget=_activeItem;_libraryDragItem=Ancestor<ListBoxItem>(source)?.DataContext as MediaItem;if(_libraryDragItem!=null&&MediaList.SelectedItems.Count>1&&MediaList.SelectedItems.Contains(_libraryDragItem))e.Handled=true;};
         MediaList.PreviewMouseMove+=async(_,e)=>{
             if(_libraryDragItem==null||e.LeftButton!=MouseButtonState.Pressed||Environment.TickCount64-_libraryDragTick<160||(e.GetPosition(MediaList)-_libraryDragStart).Length<12)return;
-            var item=_libraryDragItem;_libraryDragItem=null;var items=MediaList.SelectedItems.Contains(item)?MediaList.SelectedItems.OfType<MediaItem>().ToArray():new[]{item};e.Handled=true;var data=await LibraryTransferAsync(items);if(data==null||Mouse.LeftButton!=MouseButtonState.Pressed)return;
-            try{if(items.Length==1)data.SetData("Captovix.LibraryImage",item);DragDrop.DoDragDrop(MediaList,data,DragDropEffects.Copy);}catch(Exception ex){SetStatus("Chưa kéo được ảnh: "+ex.Message);}
+            var item=_libraryDragItem;_libraryDragItem=null;var items=MediaList.SelectedItems.Contains(item)?MediaList.SelectedItems.OfType<MediaItem>().ToArray():new[]{item};e.Handled=true;var data=await LibraryTransferAsync(items);if(data==null||Mouse.LeftButton!=MouseButtonState.Pressed){_compositionDropTarget=null;return;}
+            try{data.SetData("Captovix.LibraryDrag", "1");if(items.Length==1)data.SetData("Captovix.LibraryImage",item);DragDrop.DoDragDrop(MediaList,data,DragDropEffects.Copy);}catch(Exception ex){SetStatus("Chưa kéo được ảnh: "+ex.Message);}finally{_compositionDropTarget=null;}
         };
         SyncCompositionControls();
     }
@@ -64,11 +64,25 @@ public partial class MainWindow
         if(_session==null)return;var layers=values.Select(v=>{var png=RasterPixels.Encode(v.Image);return new Annotation{Kind=AnnotationKind.ImageLayer,Name=v.Name[..Math.Min(80,v.Name.Length)],PixelPng=png,ImageStyle=new(),X1=40,Y1=40,X2=40+v.Image.PixelWidth,Y2=40+v.Image.PixelHeight};}).ToList();
         EndInlineText(true);Surface.CancelInteraction();var selected=new List<string>();_session.Change(d=>{foreach(var layer in layers){var placeholder=d.Annotations.FirstOrDefault(a=>a.Kind==AnnotationKind.ImageLayer&&a.ImagePlaceholder);if(placeholder!=null){if(!ObjectControl.CanEdit(d,[placeholder.Id]))throw new InvalidOperationException("Mở khóa ô ảnh trước khi điền ảnh vào mẫu.");placeholder.PixelPng=layer.PixelPng;placeholder.ImagePlaceholder=false;placeholder.Name=layer.Name;(placeholder.ImageStyle??=new()).Crop=null;selected.Add(placeholder.Id);}else{d.Annotations.Add(layer);selected.Add(layer.Id);}}d.Validate(d.OriginalWidth,d.OriginalHeight,d.SourceHash);});SelectTool(EditorTool.Select);Surface.SelectIds(selected);Surface.Refresh();SyncProperties();FitImage();SetStatus("Đã thêm lớp ảnh. Menu Bố cục → Sắp xếp ảnh để chọn mẫu ghép.");
     }
-    private void CompositionDrop(object sender,DragEventArgs e)
-    {if(!RequireLicense())return;
-        e.Handled=true;try{if(_busy)return;if(e.Data.GetData("Captovix.LibraryImage") is MediaItem item){if(!FlushEdits())return;var original=MediaStore.LoadImage(item.FilePath);var doc=DocumentStore.Load(item,original,out _);var rendered=EditorRenderer.Render(original,doc.Document);if(_compositionDropTarget!=null&&_compositionDropTarget!=item)MediaList.SelectedItem=_compositionDropTarget;if(_session==null)CreateCompositionCanvas(new());AddCompositionImages([(item.Title,rendered)]);}
-            else if(e.Data.GetData(DataFormats.FileDrop) is string[] files)ImportCompositionFiles(files);
-        }catch(Exception ex){App.Log(ex);SetStatus("Không thêm được ảnh: "+ex.Message);}
+    private async void CompositionDrop(object sender,DragEventArgs e)
+    {
+        if(!RequireLicense())return;e.Handled=true;
+        try{
+            if(_busy||e.Data.GetData(DataFormats.FileDrop) is not string[] files||files.Length==0)return;
+            // Library drag already produced verified, privacy-checked rendered PNGs.
+            // Do not reopen the original source or insert into a different document while selection loads.
+            if(e.Data.GetDataPresent("Captovix.LibraryDrag")&&_compositionDropTarget is {} target&&!target.IsVideo&&_store.Items.Contains(target)){
+                if(!ReferenceEquals(_activeItem,target)||_session==null){OpenHistoryItem(target);for(int n=0;n<250&&ReferenceEquals(Selected,target)&&(!ReferenceEquals(_activeItem,target)||_session==null);n++)await Task.Delay(20);}
+                if(!ReferenceEquals(_activeItem,target)||_session==null||!ReferenceEquals(Selected,target)){SetStatus("Chưa mở được canvas đích; kéo lại ảnh.");return;}
+            }
+            if(_session==null){
+                if(!FlushEdits()||!FlushVideoProject())return;
+                var created=await CreateWorkspaceImage("Bản ghép "+DateTime.Now.ToString("dd-MM HH:mm"),"Canvas ghép ảnh",()=>{var b=ImageTransfer.Bitmap(1600,1000,new byte[1600*1000*4]);var d=new EditorDocument{OriginalWidth=1600,OriginalHeight=1000};d.Appearance.Transparent=false;return(b,d);});
+                OpenHistoryItem(created);for(int n=0;n<250&&ReferenceEquals(Selected,created)&&(!ReferenceEquals(_activeItem,created)||_session==null);n++)await Task.Delay(20);
+                if(!ReferenceEquals(_activeItem,created)||_session==null){SetStatus("Chưa mở được canvas mới; kéo lại ảnh.");return;}
+            }
+            ImportCompositionFiles(files);
+        }catch(Exception ex){App.Log(ex);SetStatus("Không thêm được ảnh: "+ex.Message);}finally{_compositionDropTarget=null;}
     }
     private void CreateCompositionCanvas(CompositionOptions o)
     {

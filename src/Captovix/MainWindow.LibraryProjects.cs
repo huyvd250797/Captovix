@@ -12,7 +12,7 @@ public partial class MainWindow
     private int _libraryFilter;
     private int _libraryType;
     private void LibraryType_Changed(object sender,RoutedEventArgs e){if(LibraryTypeFilter==null||_store==null)return;if(!FlushEdits()||!FlushVideoProject()){LibraryTypeFilter.SelectedIndex=_libraryType;return;}_libraryType=LibraryTypeFilter.SelectedIndex;RebuildRecent();RefreshLibrary();MediaList.SelectedItem=CollectionViewSource.GetDefaultView(_recentItems).Cast<MediaItem>().FirstOrDefault();}
-    private void InitializeLibraryProjects(){var v=CollectionViewSource.GetDefaultView(_recentItems);v.SortDescriptions.Add(new(nameof(MediaItem.Pinned),ListSortDirection.Descending));v.SortDescriptions.Add(new(nameof(MediaItem.Favorite),ListSortDirection.Descending));v.SortDescriptions.Add(new(nameof(MediaItem.Created),ListSortDirection.Descending));}
+    private void InitializeLibraryProjects(){InitializeLibraryWorkspace();}
     private bool LibraryMatch(MediaItem i)
     {
         var q=SearchBox.Text??"";bool edited=(_libraryFilter is 4 or 5)&&File.Exists(DocumentStore.EditPath(i.Id));

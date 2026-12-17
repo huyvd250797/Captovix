@@ -26,6 +26,7 @@ public sealed class MediaItem : INotifyPropertyChanged
     public bool Favorite {get;set;}
     public bool Protected {get;set;}
     public bool Pinned {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public long? WorkspaceOrder {get;set;}
     public string Notes {get;set;}="";
     public string[] ExtraCollections {get;set;}=[];
     [JsonIgnore] public string PinGlyph=>Pinned?"◆":"◇";

@@ -18,7 +18,20 @@ internal static class Program
         Check(SmartLibraryQuery.IsProtected(old,false),"Pinned protected even when favorite policy disabled");old.Protected=true;old.Pinned=false;Check(SmartLibraryQuery.IsProtected(old,false),"Unpin leaves manual protection");old.Protected=false;old.Favorite=true;Check(!SmartLibraryQuery.IsProtected(old,false)&&SmartLibraryQuery.IsProtected(old,true),"Favorite respects existing policy");
         var legacy=JsonSerializer.Deserialize<MediaItem>("{\"Title\":\"Old\",\"Collection\":\"Archive\"}")!;Check(!legacy.Pinned&&legacy.ExtraCollections.Length==0&&SmartLibraryQuery.Collections(legacy).Single()=="Archive","Legacy JSON remains readable");
         Directory.CreateDirectory(App.DataRoot);File.WriteAllText(old.FilePath,"fixture");var store=new MediaStore();old.Pinned=true;old.Notes="Ghi chú";store.Items.Add(old);store.Save();var restored=new MediaStore().Items.Single();Check(restored.Id==old.Id&&restored.Pinned&&restored.Notes==old.Notes&&restored.ExtraCollections.SequenceEqual(old.ExtraCollections)&&restored.FilePath==old.FilePath,"Save/reload preserves identity, metadata and source path");
-        File.WriteAllText(store.Metadata,"broken JSON");restored=new MediaStore().Items.Single();Check(restored.Pinned&&restored.ExtraCollections.SequenceEqual(old.ExtraCollections),"Metadata recovery preserves new library fields");
+        var order=Enumerable.Range(1,4).Select(n=>new MediaItem{Title=n.ToString(),Created=DateTimeOffset.Now.AddMinutes(-n)}).ToArray();
+        Check(LibraryWorkspaceOrder.Display(order).SequenceEqual(order),"Newest first before custom order");
+        Check(LibraryWorkspaceOrder.CopyOrder(order,new[]{order[1],order[3],order[0],order[2]}).SequenceEqual(order.Reverse()),"Batch copy follows reversed visual order, not click order");
+        var moved=LibraryWorkspaceOrder.Move(order,new[]{order[2].Id,order[3].Id},order[0].Id,false);
+        Check(moved.SequenceEqual(new[]{order[2],order[3],order[0],order[1]}),"Move selection as a stable block");
+        for(int index=0;index<moved.Length;index++)moved[index].WorkspaceOrder=index;
+        Check(LibraryWorkspaceOrder.Display(order).SequenceEqual(moved),"Custom order independent of capture date");
+        Check(LibraryWorkspaceOrder.CopyOrder(moved,new[]{order[0],order[3]}).SequenceEqual(new[]{order[0],order[3]}),"Subset copy after move");
+        var newItem=new MediaItem{Title="New",Created=DateTimeOffset.Now};Check(LibraryWorkspaceOrder.Display(order.Append(newItem)).First()==newItem,"New unranked capture above custom ordering");
+        var roundtrip=JsonSerializer.Deserialize<MediaItem[]>(JsonSerializer.Serialize(order))!;
+        Check(LibraryWorkspaceOrder.Display(roundtrip).Select(i=>i.Id).SequenceEqual(moved.Select(i=>i.Id)),"JSON reload preserves workspace ordering");
+        Check(LibraryWorkspaceOrder.Move(order,new[]{order[0].Id},order[0].Id,true).SequenceEqual(moved),"Drop onto own selection is a no-op");
+        old.WorkspaceOrder=17;store.Save();restored=new MediaStore().Items.Single();Check(restored.WorkspaceOrder==17,"Metadata roundtrip retains rank");
+        File.WriteAllText(store.Metadata,"broken JSON");restored=new MediaStore().Items.Single();Check(restored.Pinned&&restored.WorkspaceOrder==17&&restored.ExtraCollections.SequenceEqual(old.ExtraCollections),"Metadata recovery preserves new library fields");
         Console.WriteLine($"{n} Smart Library checks passed.");return 0;
     }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
 }

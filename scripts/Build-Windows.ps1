@@ -32,7 +32,7 @@ foreach ($folder in @($payload,$releases)) {
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
 # Fail fast on shared WPF compiler errors before running dependent suites.
 python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'regression/compile-preflight')
-if ($LASTEXITCODE -ne 0) { throw 'Compile or Recovery publish preflight failed; see artifacts/regression/compile-preflight. Regression not started.' }
+if ($LASTEXITCODE -ne 0) { throw 'Layout, compile or Recovery publish preflight failed; see artifacts/regression/compile-preflight. Regression not started.' }
 $recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
 python scripts/Publish-Main.py --output $payload --logs (Join-Path $artifactRoot 'regression/publish-main')
 if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed; see publish-main logs. Regression not started.' }

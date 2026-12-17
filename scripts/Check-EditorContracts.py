@@ -18,7 +18,7 @@ def check(root):
     candidate = (root/'scripts/Build-UpdateCandidate.ps1').read_text(encoding='utf-8-sig')
     match = re.search(r'\$selectedChecks\s*=\s*@\(([^)]*)\)', candidate)
     selected = set(re.findall(r"'([^']+)'", match.group(1))) if match else set()
-    required = {'EditorWindowsChecks', 'TextStudioWindowsChecks', 'QuickVideoEditorWindowsChecks'}
+    required = {'EditorWindowsChecks', 'TextStudioWindowsChecks', 'QuickVideoEditorWindowsChecks', 'SmartLibraryWindowsChecks', 'ShellLayoutChecks'}
     for project in (root/'tests').glob('*/*.csproj'):
         if any(re.search(r'"SelectTool"', p.read_text(encoding='utf-8-sig')) for p in project.parent.rglob('*.cs')):
             required.add(project.stem)

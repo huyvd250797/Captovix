@@ -33,7 +33,7 @@ foreach ($folder in @($payload,$releases)) {
 if ($PreviousReleases) { Copy-Item (Join-Path (Resolve-Path $PreviousReleases).Path '*.nupkg') $releases -Force }
 # Fail fast on shared WPF compiler errors before running dependent suites.
 python scripts/Build-Preflight.py --output (Join-Path $artifactRoot 'candidate-tests/compile-preflight')
-if ($LASTEXITCODE -ne 0) { throw 'Compile or Recovery publish preflight failed; see artifacts/candidate-tests/compile-preflight. Regression not started.' }
+if ($LASTEXITCODE -ne 0) { throw 'Layout, compile or Recovery publish preflight failed; see artifacts/candidate-tests/compile-preflight. Candidate regression not started.' }
 $recoveryPayload = Join-Path $artifactRoot 'recovery-publish'
 python scripts/Publish-Main.py --output $payload --logs (Join-Path $artifactRoot 'candidate-tests/publish-main')
 if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed; see publish-main logs. Regression not started.' }
@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed; see publish-m
 dotnet run --project tests/InstallerContractChecks/InstallerContractChecks.csproj -c Release -- $projectRoot
 if ($LASTEXITCODE -ne 0) { throw 'Installer argument regression checks failed.' }
 # Focused feature candidate: retention, startup, callout, recording region, installer and updater checks are mandatory; full suite separately.
-$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks','CoreDataSafetyWindowsChecks','EditorWindowsChecks','TextStudioWindowsChecks','ConnectorWindowsChecks','FocusPrivacyWindowsChecks','SmartLibraryWindowsChecks','SafeStorageWindowsChecks','QuickCaptureExperienceWindowsChecks','AdaptiveEditorWindowsChecks','SmartAnnotationWindowsChecks','OcrChecks','OcrWindowsChecks','OcrPrivacyLibraryWindowsChecks','RecordingExperienceWindowsChecks','CaptureWorkflowChecks','VideoExportChecks','QuickVideoEditorWindowsChecks')
+$selectedChecks = @('LibraryRetentionChecks','StartupResourceChecks','CalloutGestureChecks','CalloutInteractionWindowsChecks','CompositionWindowsChecks','MultiPointerCalloutWindowsChecks','CaptureBoundsChecks','CaptureBoundsWindowsChecks','UpdateChecks','CoreDataSafetyWindowsChecks','EditorWindowsChecks','TextStudioWindowsChecks','ConnectorWindowsChecks','FocusPrivacyWindowsChecks','SmartLibraryWindowsChecks','ShellLayoutChecks','SafeStorageWindowsChecks','QuickCaptureExperienceWindowsChecks','AdaptiveEditorWindowsChecks','SmartAnnotationWindowsChecks','OcrChecks','OcrWindowsChecks','OcrPrivacyLibraryWindowsChecks','RecordingExperienceWindowsChecks','CaptureWorkflowChecks','VideoExportChecks','QuickVideoEditorWindowsChecks')
 $allChecks = @(Get-ChildItem (Join-Path $projectRoot 'tests') -Filter *.csproj -Recurse | ForEach-Object { $_.BaseName } | Sort-Object -Unique)
 $deferredChecks = @($allChecks | Where-Object { $_ -notin ($selectedChecks + @('InstallerContractChecks')) })
 Write-Host 'UPDATE CANDIDATE: full regression has not been run.' -ForegroundColor Yellow

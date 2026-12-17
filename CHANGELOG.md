@@ -1,3 +1,13 @@
+# Captovix V1.78.4 BuildFix - template-scoped shell layout checks
+
+- Fix ambiguous PART_Track lookup in ShellLayoutChecks; validate ScrollBar and PercentageSlider separately. Run the unchanged mandatory layout suite early in preflight as well. No production code or version change.
+
+# Captovix V1.78.4 — Smart Library & Image Workspace
+
+- Compact new canvas, independent image duplication, persistent drag ordering, reverse ordered batch copy and region paste Fill.
+- Clipboard new image, editable quick composition, anchored canvas expansion, image sizing and selection/history commands.
+- Retains V1.78.3 BuildFix and existing 26 candidate suites; adds ShellLayoutChecks. Windows runtime not verified; see docs/V1.78.4-VALIDATION.md.
+
 # Captovix V1.78.3 BuildFix — WPF test dispatcher context
 
 - Correct console regression UI owner context, retain real-media and tool recall checks. Add asynchronous dispatcher assertion and stage diagnostics. No app code change.

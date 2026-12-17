@@ -1,3 +1,9 @@
+# Captovix V1.78.4 — Smart Library & Image Workspace
+
+- Compact new canvas, independent image duplication, persistent drag ordering, reverse ordered batch copy and region paste Fill.
+- Clipboard new image, editable quick composition, anchored canvas expansion, image sizing and selection/history commands.
+- Retains V1.78.3 BuildFix and existing 26 candidate suites; adds ShellLayoutChecks. Windows runtime not verified; see docs/V1.78.4-VALIDATION.md.
+
 # Captovix V1.78.2 — Smart Object Memory & Studio Performance
 
 - Smart Object Memory: nhớ riêng kiểu, màu, nền, viền, opacity, bóng, font và chữ của mỗi loại trên cùng một đối tượng; lần đầu kế thừa, lần sau khôi phục. Vị trí/kích thước hiện tại được giữ, bộ nhớ style chỉ trong phiên và Undo/Redo; không ghi vào preset hoặc sidecar.

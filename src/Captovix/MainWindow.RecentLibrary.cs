@@ -14,9 +14,9 @@ public partial class MainWindow
     private bool _smartLibraryOpen;
     private void RebuildRecent()
     {
-        if(_store==null)return;var selected=Selected;var filtered=_store.Items.Where(LibraryMatch);
+        if(_store==null)return;var selected=Selected;
         bool searching=!string.IsNullOrWhiteSpace(SearchBox.Text)||_libraryFilter!=0||_collectionFilter.Length>0||_tagFilter.Length>0;
-        var matches=filtered.OrderByDescending(i=>i.Pinned).ThenByDescending(i=>i.Created).ToList();
+        var matches=LibraryWorkspaceOrder.Display(_store.Items).Where(LibraryMatch).ToList();
         var wanted=searching?matches:matches.Take(30).ToList();
         var pin=_historyPin??selected;if(!searching&&pin!=null&&matches.Contains(pin)&&!wanted.Contains(pin)){if(wanted.Count==30)wanted.RemoveAt(29);wanted.Add(pin);}
         if(_recentItems.SequenceEqual(wanted)){if(CountLabel!=null)CountLabel.Text=$"{wanted.Count}/{_store.Items.Count}";return;}

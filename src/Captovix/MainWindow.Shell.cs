@@ -28,11 +28,11 @@ public partial class MainWindow
         DockPanel.SetDock(LibraryActionsHost,_libraryBottom?Dock.Left:Dock.Bottom);
         LibraryMorePopup.IsOpen=false;
         foreach(var button in LibraryFooterRow.Children.OfType<Button>()){
-            bool visible=button==LibraryDeleteButton||button==ArchiveButton||button==LibraryLayoutButton;
+            bool visible=button==LibraryNewButton||button==LibraryDeleteButton||button==ArchiveButton||button==LibraryLayoutButton;
             button.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
             if(!visible)continue;
-            var key=button==LibraryDeleteButton?"Delete":button==ArchiveButton?"Library":_libraryBottom?"LibraryVertical":"LibraryHorizontal";
-            button.Content=AppIcons.Content(key,"",17);button.Width=30;button.Height=_libraryBottom?26:30;button.MinWidth=30;button.MinHeight=_libraryBottom?26:30;button.Padding=new(2);
+            var key=button==LibraryNewButton?"Add":button==LibraryDeleteButton?"Delete":button==ArchiveButton?"Library":_libraryBottom?"LibraryVertical":"LibraryHorizontal";
+            button.Content=AppIcons.Content(key,"",_libraryBottom?14:17);button.Width=28;button.Height=_libraryBottom?20:30;button.MinWidth=28;button.MinHeight=_libraryBottom?20:30;button.Margin=_libraryBottom?new Thickness(1,0,1,0):new Thickness(1);button.Padding=new(2);
         }
         LibraryLayoutButton.ToolTip=_libraryBottom?"Chuyển sang thư viện dọc bên trái":"Chuyển sang thư viện ngang phía dưới";
         System.Windows.Automation.AutomationProperties.SetName(LibraryLayoutButton,LibraryLayoutButton.ToolTip.ToString());

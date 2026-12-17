@@ -66,13 +66,16 @@ public static class ImageTransfer
         }
         return true;
     }
-    public static void Copy(BitmapSource source)
+    public static void Copy(BitmapSource source)=>CopyCore(source,false);
+    public const string RegionClipboardFormat="Captovix.RegionPixels.1784";
+    public static void CopyRegion(BitmapSource source)=>CopyCore(source,true);
+    private static void CopyCore(BitmapSource source,bool region)
     {
         if(!AuthorizeCopy())throw new InvalidOperationException("Copy ảnh đang khóa theo trạng thái bản quyền.");
         // PNG is the lossless, alpha-preserving representation. Bitmap remains
         // available for consumers that do not understand the registered PNG format.
         var normalized=Math.Abs(source.DpiX-96)<.001&&Math.Abs(source.DpiY-96)<.001?AsBgra(source):Detach(source);
-        var data=new DataObject();data.SetImage(normalized);using var stream=new MemoryStream(Png(normalized));data.SetData("PNG",stream);Clipboard.SetDataObject(data,true);
+        var data=new DataObject();data.SetImage(normalized);using var stream=new MemoryStream(Png(normalized));data.SetData("PNG",stream);if(region)data.SetData(RegionClipboardFormat,"1");Clipboard.SetDataObject(data,true);
     }
     public static void Save(BitmapSource source,string path,bool jpeg=false)
     {

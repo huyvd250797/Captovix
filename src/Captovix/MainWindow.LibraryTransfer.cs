@@ -20,7 +20,7 @@ public partial class MainWindow
     private void CopyLibrarySelection()
     {
         if (!_libraryCopy.IsCompleted || _libraryTransferBusy) return;
-        _libraryCopy = CopyLibrarySelectionAsync(MediaList.SelectedItems.OfType<MediaItem>().ToArray());
+        _libraryCopy = CopyLibrarySelectionAsync(LibraryWorkspaceOrder.CopyOrder(MediaList.Items.OfType<MediaItem>(),MediaList.SelectedItems.OfType<MediaItem>()));
     }
 
     private async Task<bool> CopyLibrarySelectionAsync(MediaItem[] items)

@@ -22,8 +22,25 @@ Check(Named("TileStar").Attribute("Visibility")?.Value=="Hidden"&&Named("TileDel
 Check(Named("TileRoot").Parent!.Descendants(w+"Trigger").Any(e=>e.Attribute("Property")?.Value=="IsMouseOver"),"Tile actions reveal on hover");
 Check(Named("CalloutOptions").Ancestors().Contains(Named("VisualStudioPanel")),"Callout shape gallery follows color in common visual panel");
 Check(!Named("ObjectShadowPanel").Ancestors().Contains(Named("VisualStudioPanel"))&&Named("EditableObjectProperties").Descendants().ToList().IndexOf(Named("ObjectShadowPanel"))>Named("EditableObjectProperties").Descendants().ToList().IndexOf(Named("ShapeStudioPanel")),"Shadow follows shared shape/detail properties");
-var themes=XDocument.Load(Path.Combine(root.FullName,"src/Captovix/Themes.xaml"));var track=themes.Descendants(w+"Track").Single(e=>e.Attribute(x+"Name")?.Value=="PART_Track");Check(track.Attribute("Value")?.Value.Contains("Mode=TwoWay")==true&&track.Attribute("ViewportSize")!=null,"Scrollbar track explicitly synchronizes value and viewport");
-Check(Named("LibraryFooterRow").Name==w+"WrapPanel"&&Named("LibraryFooterRow").Elements(w+"Button").Where(e=>e.Attribute("Visibility")?.Value!="Collapsed").Select(e=>e.Attribute(x+"Name")?.Value).SequenceEqual(new[]{"LibraryDeleteButton","ArchiveButton","LibraryLayoutButton"}),"Library exposes exactly delete, archive and orientation actions");
+var themes=XDocument.Load(Path.Combine(root.FullName,"src/Captovix/Themes.xaml"));
+// PART_Track is a template-local name, not a resource-dictionary-wide identifier.
+XElement ExactlyOne(IEnumerable<XElement> candidates,string description)
+{
+    var matches=candidates.ToArray();
+    if(matches.Length!=1)throw new InvalidOperationException($"{description}: expected exactly one, found {matches.Length}.");
+    return matches[0];
+}
+XElement TemplateTrack(string targetType,string? styleKey)
+{
+    var style=ExactlyOne(themes.Root!.Elements(w+"Style").Where(e=>e.Attribute("TargetType")?.Value==targetType&&e.Attribute(x+"Key")?.Value==styleKey),$"Style {targetType}/{styleKey??"implicit"}");
+    var template=ExactlyOne(style.Descendants(w+"ControlTemplate").Where(e=>e.Attribute("TargetType")?.Value==targetType),$"ControlTemplate {targetType}/{styleKey??"implicit"}");
+    return ExactlyOne(template.Descendants(w+"Track").Where(e=>e.Attribute(x+"Name")?.Value=="PART_Track"&&e.Ancestors(w+"ControlTemplate").FirstOrDefault()==template),$"PART_Track in {targetType}/{styleKey??"implicit"}");
+}
+var track=TemplateTrack("ScrollBar",null);
+Check(track.Attribute("Value")?.Value.Contains("Mode=TwoWay")==true&&track.Attribute("ViewportSize")!=null,"Scrollbar track explicitly synchronizes value and viewport");
+var sliderTrack=TemplateTrack("Slider","PercentageSlider");
+Check(sliderTrack.Attribute("Value")?.Value.Contains("Mode=TwoWay")==true&&sliderTrack.Attribute("ViewportSize")==null,"Percentage slider owns a separate track and synchronizes its value");
+Check(Named("LibraryFooterRow").Name==w+"WrapPanel"&&Named("LibraryFooterRow").Elements(w+"Button").Where(e=>e.Attribute("Visibility")?.Value!="Collapsed").Select(e=>e.Attribute(x+"Name")?.Value).SequenceEqual(new[]{"LibraryNewButton","LibraryDeleteButton","ArchiveButton","LibraryLayoutButton"}),"Library adds compact new canvas within existing footer");
 Check(Named("RestoreMediaButton").Ancestors().Contains(Named("LibraryMorePopup"))&&Named("BatchButton").Ancestors().Contains(Named("LibraryMorePopup")),"Legacy secondary controls retained without adding toolbar clutter");
 Check(doc.Descendants(w+"MenuItem").Any(e=>e.Attribute("Click")?.Value=="ExtendCanvas_Click"),"Canvas extension has a discoverable menu command");
 Check(Named("ExtendCanvasButton").Ancestors().Contains(Named("OverflowToolStaging"))&&!Named("ExtendCanvasButton").Ancestors().Contains(Named("LibraryMorePopup")),"Canvas command remains available through overflow, not media commands");

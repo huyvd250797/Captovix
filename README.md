@@ -1,3 +1,9 @@
+# Captovix V1.78.4 — Smart Library & Image Workspace
+
+- Compact new canvas, independent image duplication, persistent drag ordering, reverse ordered batch copy and region paste Fill.
+- Clipboard new image, editable quick composition, anchored canvas expansion, image sizing and selection/history commands.
+- Retains V1.78.3 BuildFix and existing 26 candidate suites; adds ShellLayoutChecks. Windows runtime not verified; see docs/V1.78.4-VALIDATION.md.
+
 # Captovix V1.78.3 — Smart Tool Recall & Studio Resource Recovery
 
 - Baseline: V1.78.2 Source BuildFix supplied by the user. Recall uses the object's own prior destination style, then last-used destination variant and formatting (without copying another object's text or geometry), then source-compatible defaults. An explicit style choice overrides recall. Toolbar, hotkeys, Studio menu and style tiles share the selection-preserving path. No preset overwrite; session-local recall.
