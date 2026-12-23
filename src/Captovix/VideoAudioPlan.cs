@@ -1,6 +1,6 @@
 namespace Captovix;
 
-internal enum VideoAudioLane { Original, Microphone, System, Music }
+internal enum VideoAudioLane { Original, Microphone, System, Music, Narration }
 
 internal sealed record VideoAudioCut(TimeSpan Start,TimeSpan End);
 
@@ -20,7 +20,7 @@ internal sealed record VideoAudioTrack(VideoAudioLane Lane)
     internal bool IsValid()=>Enum.IsDefined(Lane)&&Volume is >=0 and <=200
         &&ValidTime(FadeIn)&&ValidTime(FadeOut)&&ValidTime(Offset)&&ValidTime(InPoint)&&ValidTime(OutPoint)&&ValidTime(MusicDuration)
         &&(MusicDuration==TimeSpan.Zero||OutPoint<=MusicDuration)
-        &&(File==null||Lane==VideoAudioLane.Music&&File.Length<=32767&&System.IO.Path.IsPathFullyQualified(File)&&OutPoint>InPoint)
+        &&(File==null||(Lane is VideoAudioLane.Music or VideoAudioLane.Narration)&&File.Length<=32767&&System.IO.Path.IsPathFullyQualified(File)&&OutPoint>InPoint)
         &&Cuts is {Length:<=128}&&Cuts.All(cut=>cut!=null&&ValidTime(cut.Start)&&ValidTime(cut.End)&&cut.Start<cut.End);
 
     private static bool ValidTime(TimeSpan value)=>value>=TimeSpan.Zero&&value<=TimeSpan.FromDays(30);
@@ -46,11 +46,13 @@ internal static class VideoAudioPlan
             if(!hasMic&&!hasSystem)spans.Add(new(VideoAudioLane.Original,video,offset,clip.Start,clip.MovingDuration,clip.Timing.Speed,clip.SourceDuration));
             offset+=clip.Duration;
         }
-        var music=Settings(project,VideoAudioLane.Music);
-        if(music.File!=null&&music.Offset<offset){
-            var length=music.OutPoint-music.InPoint;
-            if(length>offset-music.Offset)length=offset-music.Offset;
-            spans.Add(new(VideoAudioLane.Music,music.File,music.Offset,music.InPoint,length));
+        foreach(var lane in new[]{VideoAudioLane.Music,VideoAudioLane.Narration}){
+            var music=Settings(project,lane);
+            if(music.File!=null&&music.Offset<offset){
+                var length=music.OutPoint-music.InPoint;
+                if(length>offset-music.Offset)length=offset-music.Offset;
+                if(length>TimeSpan.Zero)spans.Add(new(lane,music.File,music.Offset,music.InPoint,length));
+            }
         }
         return spans;
     }

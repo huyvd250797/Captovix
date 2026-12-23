@@ -61,7 +61,7 @@ public partial class MainWindow
         VideoOverlay.Cursor=tool==null?Cursors.Arrow:Cursors.Cross;
         foreach(var button in VideoMarkTools.Children.OfType<Button>())
             button.SetResourceReference(Control.BackgroundProperty,(string?)button.Tag==(tool??"Select")?"Soft":"Surface");
-        if(_videoStudio)RefreshVideoInspector(force:true);
+        if(_videoStudio){if(tool!=null)SelectStudioInspector(tool=="Crop"?"video":"marks");RefreshVideoInspector(force:true);}
     }
 
     private void VideoTool_Click(object sender,RoutedEventArgs e)
@@ -170,7 +170,7 @@ public partial class MainWindow
         var position=project?.Position??TimeSpan.Zero;
         VideoOverlay.IsHitTestVisible=(_videoStudio||_quickVideo&&_videoTool=="Crop")&&VideoCanEdit&&_videoReady&&_videoFullscreen==null;
         if(ReferenceEquals(tracks,_previousVideoTracks)&&bounds==_previousMarkBounds&&_selectedVideoTrack==_previousTrackSelection
-            &&_playing==_previousPlaying&&position>=_lastTrackPosition&&position<_activeTrackBoundary)return;
+            &&!(tracks?.Any(t=>t.Visible&&t.IsActive(position)&&(t.Entrance!="none"||t.Exit!="none"))??false)&&_playing==_previousPlaying&&position>=_lastTrackPosition&&position<_activeTrackBoundary)return;
         _lastTrackPosition=position;
         _previousVideoTracks=tracks;
         _previousMarkBounds=bounds;
@@ -194,11 +194,21 @@ public partial class MainWindow
         }
         var marks=new List<VideoMark>();
         foreach(var track in tracks){
-            if(track.IsActive(position))marks.Add(_videoDragTrack?.Id==track.Id&&_videoMovedDraft!=null?_videoMovedDraft:track.Mark);
+            if(track.Visible&&track.IsActive(position)){
+                var display=_videoDragTrack?.Id==track.Id&&_videoMovedDraft!=null?_videoMovedDraft:track.Mark;
+                if(track.Entrance!="none"||track.Exit!="none")display=display with{Style=display.Style with{Opacity=display.Style.Opacity*track.Alpha(position)}};
+                marks.Add(display);
+            }
             if(track.Start>position&&track.Start<_activeTrackBoundary)_activeTrackBoundary=track.Start;
             if(track.End>position&&track.End<_activeTrackBoundary)_activeTrackBoundary=track.End;
         }
-        foreach(var mark in marks.Where(mark=>mark.SamplesVideo&&mark.Style.Opacity>0)){
+        foreach(var mark in marks.Where(mark=>mark.Style.Opacity>0)){
+            if(!mark.SamplesVideo){
+                var editingMark=tracks.FirstOrDefault(item=>item.Id==_inlineVideoTrack)?.Mark;
+                var drawn=VideoMarkRendering.Draw([mark],bounds.Width,bounds.Height,editingMark);
+                if(drawn!=null){var item=new Image{Source=drawn,Width=bounds.Width,Height=bounds.Height,Stretch=Stretch.Fill,IsHitTestVisible=false};Canvas.SetLeft(item,bounds.X);Canvas.SetTop(item,bounds.Y);VideoOverlay.Children.Add(item);}
+                continue;
+            }
             var region=VideoMarkRendering.Region(mark,bounds.Width,bounds.Height);
             if(region.Width<1||region.Height<1)continue;
             region.Offset(bounds.X,bounds.Y);
@@ -242,14 +252,7 @@ public partial class MainWindow
             layer.Children.Add(pixels);
             VideoOverlay.Children.Add(layer);
         }
-        var editing=tracks.FirstOrDefault(item=>item.Id==_inlineVideoTrack)?.Mark;
-        var image=VideoMarkRendering.Draw([..marks],bounds.Width,bounds.Height,editing);
-        if(image!=null){
-            var ink=new Image{Source=image,Width=bounds.Width,Height=bounds.Height,Stretch=Stretch.Fill,IsHitTestVisible=false};
-            Canvas.SetLeft(ink,bounds.X);Canvas.SetTop(ink,bounds.Y);
-            VideoOverlay.Children.Add(ink);
-        }
-        if(_videoStudio&&!_playing&&_videoFullscreen==null&&SelectedVideoTrack is {} selected&&selected.IsActive(position)){
+        if(_videoStudio&&!_playing&&_videoFullscreen==null&&SelectedVideoTrack is {} selected&&selected.Visible&&!selected.Locked&&selected.IsActive(position)){
             var mark=_videoDragTrack?.Id==selected.Id?_videoMovedDraft??selected.Mark:selected.Mark;
             var box=VideoMarkHitBox(mark);
             AddVideoOutline(box);
@@ -308,7 +311,7 @@ public partial class MainWindow
         }catch(Exception error){App.Log(error);return null;}
     }
 
-    private static bool HasVideoHandles(VideoMarkKind kind)=>kind is VideoMarkKind.Frame or VideoMarkKind.Blur or VideoMarkKind.Arrow or VideoMarkKind.Callout or VideoMarkKind.Highlight or VideoMarkKind.Spotlight or VideoMarkKind.Magnifier;
+    private static bool HasVideoHandles(VideoMarkKind kind)=>kind is VideoMarkKind.Image or VideoMarkKind.Frame or VideoMarkKind.Blur or VideoMarkKind.Arrow or VideoMarkKind.Callout or VideoMarkKind.Highlight or VideoMarkKind.Spotlight or VideoMarkKind.Magnifier;
 
     private void DrawVideoHandle(Point point,Brush? fill=null)
     {
@@ -367,15 +370,15 @@ public partial class MainWindow
         bool forceNew=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if(_videoTool!="Crop"&&!forceNew){
             var selected=SelectedVideoTrack;
-            var active=selected!=null&&selected.IsActive(timeline.Project.Position)&&(VideoMarkHitBox(selected.Mark).Contains(point)||FindCalloutHandle(selected.Mark,point)>0)?selected:
-                timeline.Project.Tracks.LastOrDefault(track=>track.IsActive(timeline.Project.Position)&&VideoMarkHitBox(track.Mark).Contains(point));
+            var active=selected!=null&&selected.Visible&&!selected.Locked&&selected.IsActive(timeline.Project.Position)&&(VideoMarkHitBox(selected.Mark).Contains(point)||FindCalloutHandle(selected.Mark,point)>0)?selected:
+                timeline.Project.Tracks.LastOrDefault(track=>track.Visible&&!track.Locked&&track.IsActive(timeline.Project.Position)&&VideoMarkHitBox(track.Mark).Contains(point));
             if(active==null){
                 ClearVideoTrackSelection();
                 if(_videoTool==null)return;
             }else{
                 SetSelectedVideoTrack(active.Id);
                 var mark=active.Mark;
-                if(e.ClickCount==2&&mark.HasText){
+                if(!active.Locked&&e.ClickCount==2&&mark.HasText){
                     EditVideoInlineText(active);
                     e.Handled=true;
                     return;
@@ -620,6 +623,7 @@ public partial class MainWindow
         PauseVideoForEditing();
         SetVideoTool(null);
         _selectedVideoTrack=id;
+        SelectStudioInspector("marks");
         if(!track.IsActive(timeline.Project.Position))SeekVideoProject(track.Start);
         else SetSelectedVideoTrack(id);
     }
@@ -627,6 +631,7 @@ public partial class MainWindow
     private void SetSelectedVideoTrack(Guid? id)
     {
         _selectedVideoTrack=id;
+        if(id!=null)SelectStudioInspector("marks");
         UpdateVideoPosition();
         RefreshVideoInspector();
     }
@@ -666,6 +671,7 @@ public partial class MainWindow
         var track=SelectedVideoTrack;
         var draft=track==null?CurrentVideoInk():null;
         var displayed=track?.Mark??draft;
+        VideoTrackInspector.IsEnabled=track?.Locked!=true;
         VideoTrackInspector.Visibility=displayed==null?Visibility.Collapsed:Visibility.Visible;
         VideoMarkTiming.Visibility=track==null?Visibility.Collapsed:Visibility.Visible;
         VideoDeleteTrackButton.Visibility=VideoMarkTiming.Visibility;
@@ -690,7 +696,7 @@ public partial class MainWindow
                 _videoInspectorTrack=track;
                 _videoInspectorDefault=draft;
                 if(displayed is not {} mark)return;
-                VideoTrackTitle.Text=mark.Label;
+                VideoTrackTitle.Text=track?.IsSubtitle==true?"Phụ đề":mark.Label;
                 bool text=track!=null&&mark.HasText;
                 VideoTrackText.Visibility=VideoTrackTextLabel.Visibility=text?Visibility.Visible:Visibility.Collapsed;
                 VideoTrackText.MaxLength=mark.Kind==VideoMarkKind.Step?12:500;

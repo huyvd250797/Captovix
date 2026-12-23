@@ -31,14 +31,14 @@ public partial class MainWindow
 
     private void QuickFilmScroll()
     {
-        if (!_quickVideo) return;
+        if (!_quickVideo&&!StudioFilmEnabled) return;
         CloseQuickHover();
         RefreshQuickFilmstrip();
     }
 
     private async void RefreshQuickFilmstrip()
     {
-        if (!_quickVideo || _timeline is not {} timeline) return;
+        if ((!_quickVideo&&!StudioFilmEnabled) || _timeline is not {} timeline) return;
         _quickFilmWork?.Cancel();
         using var work = new CancellationTokenSource();
         _quickFilmWork = work;
@@ -54,7 +54,7 @@ public partial class MainWindow
         {
             await Task.Delay(95, work.Token);
             var verified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            foreach (var sample in VideoStrip.VisibleFilmSamples(project).Take(36))
+            foreach (var sample in VideoStrip.VisibleFilmSamples(project).Take(_videoStudio?12:36))
             {
                 work.Token.ThrowIfCancellationRequested();
                 var clip = project.Clips[sample.Index];

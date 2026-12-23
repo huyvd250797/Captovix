@@ -12,7 +12,13 @@ public sealed class VideoTimelineStrip : FrameworkElement
     private IReadOnlyList<List<VideoMarkTrack>> _lanes=[];
     private VideoMarkTrack[]? _laneSource;
     private int _dragClip=-1,_insertion=-1;
-    private double MainHeight=>QuickFrames==null?57:91;
+    private bool _advanced;
+    internal bool Advanced {get=>_advanced;set{if(_advanced==value)return;_advanced=value;PackLanes();Height=MarkTop+TrackHeight*_lanes.Count;InvalidateVisual();}}
+    private double MainHeight=>QuickFrames==null&&!Advanced?57:91;
+    private static readonly Brush ClipBrush=new SolidColorBrush(Color.FromRgb(39,83,135));
+    private static readonly Brush MarkBrush=new SolidColorBrush(Color.FromRgb(107,70,146));
+    private static readonly Brush SubtitleBrush=new SolidColorBrush(Color.FromRgb(145,96,39));
+    private static readonly Brush PlayheadBrush=new SolidColorBrush(Color.FromRgb(244,112,93));
     private const double TrackHeight=25;
     private const double TileWidth = 76;
     internal Dictionary<(int Clip, int Tile), System.Windows.Media.Imaging.BitmapSource>? QuickFrames { get; private set; }
@@ -66,10 +72,10 @@ public sealed class VideoTimelineStrip : FrameworkElement
         if (x > scroll.HorizontalOffset + scroll.ViewportWidth - 18 || x < scroll.HorizontalOffset)
             scroll.ScrollToHorizontalOffset(Math.Clamp(x - scroll.ViewportWidth * .24, 0, scroll.ScrollableWidth));
     }
-    private const int AudioLanes=4;
+    private const int AudioLanes=5;
     private const double AudioHeight=29;
     private double MarkTop=>MainHeight+AudioLanes*AudioHeight;
-    private static readonly string[] AudioLabels=["Âm thanh gốc","Micro","Tiếng máy","Nhạc nền"];
+    private static readonly string[] AudioLabels=["Âm thanh gốc","Micro","Tiếng máy","Nhạc nền","Thuyết minh"];
     private float[][]? _audioPeaks;
     private VideoAudioLane _audioSelection;
     internal event Action<VideoAudioLane>? AudioSelected;
@@ -84,11 +90,19 @@ public sealed class VideoTimelineStrip : FrameworkElement
     internal event Action<TimeSpan>? SeekRequested;
     internal event Action<int>? ClipSelected;
     internal event Action<int,int>? MoveRequested;
+    private void PackLanes()
+    {
+        var tracks=_laneSource??[];
+        _lanes=Advanced
+            ?VideoAnnotationLanes.Pack(tracks.Where(t=>t.IsSubtitle)).Concat(VideoAnnotationLanes.Pack(tracks.Where(t=>!t.IsSubtitle))).ToArray()
+            :VideoAnnotationLanes.Pack(tracks);
+    }
+
     internal void Show(VideoProject? project,Guid? selection)
     {
         if(!ReferenceEquals(_laneSource,project?.Tracks)){
             _laneSource=project?.Tracks;
-            _lanes=VideoAnnotationLanes.Pack(_laneSource??[]);
+            PackLanes();
         }
         if(ReferenceEquals(_project,project)&&_selectedTrack==selection)return;
         _project=project;
@@ -126,7 +140,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
             double span=width*project.Clips[i].Duration.TotalSeconds/duration;
             bool selected=i==project.SelectedClip;
             var rect=new Rect(left,24,Math.Max(0,span-1),MainHeight-27);
-            dc.DrawRoundedRectangle(Resource(selected?"Soft":"Surface"),selected?new Pen(accent,1):new Pen(Resource("Line"),1),rect,3,3);
+            dc.DrawRoundedRectangle((Advanced?ClipBrush:Resource(selected?"Soft":"Surface")),selected?new Pen(accent,1):new Pen(Resource("Line"),1),rect,3,3);
             if (QuickFrames is {} frames)
             {
                 foreach (int tile in VisibleTiles(left, span, scroll))
@@ -141,8 +155,11 @@ public sealed class VideoTimelineStrip : FrameworkElement
                     dc.Pop();
                 }
             }
-            if(span>=47)
-                dc.DrawText(Label($"Đoạn {project.Clips[i].Number}",type,Resource("Text"),10),new(left+4,29));
+            if(span>=47){
+                dc.PushClip(new RectangleGeometry(rect));
+                dc.DrawText(Label($"Đoạn {project.Clips[i].Number}"+(Advanced?" · "+VideoTimecode.Format(project.Clips[i].Duration,false):""),type,Advanced?Brushes.White:Resource("Text"),10),new(left+4,29));
+                dc.Pop();
+            }
             left+=span;
         }
         if (QuickFrames != null)
@@ -202,13 +219,13 @@ public sealed class VideoTimelineStrip : FrameworkElement
                 var bar=new Rect(from,y+3,Math.Max(1,to-from),TrackHeight-5);
                 bool selected=track.Id==_selectedTrack||track.Id==_trackDraft?.Id;
                 var stroke=Resource(selected?"AccentText":"Line");
-                dc.DrawRoundedRectangle(Resource(selected?"Soft":"Surface"),new Pen(stroke,1),bar,4,4);
-                var label=track.Mark.Label;
+                dc.DrawRoundedRectangle((Advanced?(track.IsSubtitle?SubtitleBrush:MarkBrush):Resource(selected?"Soft":"Surface")),new Pen(stroke,1),bar,4,4);
+                var label=(track.Locked?"🔒 ":"")+(track.Visible?"":"Ẩn · ")+(track.IsSubtitle?"Phụ đề":track.Mark.Label);
                 if(track.Mark.Kind is VideoMarkKind.Text or VideoMarkKind.Title or VideoMarkKind.Callout&&!string.IsNullOrWhiteSpace(track.Mark.Text))
                     label+=" · "+track.Mark.Text.Replace('\n',' ').Replace('\r',' ');
                 if(bar.Width>18){
                     dc.PushClip(new RectangleGeometry(bar));
-                    dc.DrawText(Label(label,type,Resource("Text"),10),new(from+7,y+6));
+                    dc.DrawText(Label(label,type,Advanced?Brushes.White:Resource("Text"),10),new(from+7,y+6));
                     if(bar.Width>22){
                         dc.DrawLine(new Pen(stroke,1),new(from+3,y+9),new(from+3,y+17));
                         dc.DrawLine(new Pen(stroke,1),new(to-3,y+9),new(to-3,y+17));
@@ -224,7 +241,8 @@ public sealed class VideoTimelineStrip : FrameworkElement
             dc.DrawLine(new Pen(accent,3),new(x,top+24),new(x,top+MainHeight));
         }
         double cursor=1+width*project.Position.TotalSeconds/duration;
-        dc.DrawLine(new Pen(accent,2),new(cursor,top+13),new(cursor,ActualHeight));
+        dc.DrawLine(new Pen(Advanced?PlayheadBrush:accent,2),new(cursor,top+13),new(cursor,ActualHeight));
+        if(Advanced)dc.DrawRoundedRectangle(PlayheadBrush,null,new Rect(cursor-4,top+11,8,10),2,2);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -240,6 +258,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
             return;
         }
         _trackDrag=FindTrack(_dragStart);
+        if(_trackDrag is {Locked:true} locked){TrackSelected?.Invoke(locked.Id);_trackDrag=null;e.Handled=true;return;}
         _trimEdge=TrackEdge(_trackDrag,_dragStart.X);
         _dragClip=IsClipRow(_dragStart.Y)?FindClip(_dragStart.X,false):-1;
         CaptureMouse();
@@ -277,6 +296,23 @@ public sealed class VideoTimelineStrip : FrameworkElement
             AutoScroll(e);
             var change=TimeSpan.FromTicks((long)((point.X-_dragStart.X)*project.Duration.Ticks/Math.Max(1,ActualWidth-2)));
             var minimum=TimeSpan.FromTicks(Math.Min(track.Length.Ticks,TimeSpan.TicksPerMillisecond*33));
+            if(Advanced&&!Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)){
+                var edges=new List<TimeSpan>{TimeSpan.Zero,project.Duration};
+                var edge=TimeSpan.Zero;
+                foreach(var clip in project.Clips){edge+=clip.Duration;edges.Add(edge);}
+                foreach(var other in project.Tracks.Where(t=>t.Id!=track.Id)){edges.Add(other.Start);edges.Add(other.End);}
+                long tolerance=(long)(8*project.Duration.Ticks/Math.Max(1,ActualWidth-2));
+                long distance=tolerance;long adjustment=0;
+                void Consider(TimeSpan at){
+                    foreach(var target in edges){
+                        long delta=(target-at).Ticks;
+                        if(Math.Abs(delta)<distance){distance=Math.Abs(delta);adjustment=delta;}
+                    }
+                }
+                if(_trimEdge!=1)Consider(track.Start+change);
+                if(_trimEdge!=-1)Consider(track.End+change);
+                change+=TimeSpan.FromTicks(adjustment);
+            }
             _trackDraft=_trimEdge switch{
                 -1=>track with{Start=Clamp(track.Start+change,TimeSpan.Zero,track.End-minimum)},
                 1=>track with{End=Clamp(track.End+change,track.Start+minimum,project.Duration)},
@@ -395,7 +431,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
     {
         if (_project is not {} project || ActualWidth <= 2) return;
         var at = TimeAt(x, project);
-        if (QuickFrames != null && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        if ((QuickFrames != null || Advanced) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
         {
             double distance = 8;
             void Snap(TimeSpan target)
@@ -409,6 +445,7 @@ public sealed class VideoTimelineStrip : FrameworkElement
             Snap(edge);
             foreach (var clip in project.Clips) { edge += clip.Duration; Snap(edge); }
             foreach (var marker in _quickMarkers) Snap(marker);
+            if(Advanced)foreach(var track in project.Tracks){Snap(track.Start);Snap(track.End);}
         }
         SeekRequested?.Invoke(at);
     }

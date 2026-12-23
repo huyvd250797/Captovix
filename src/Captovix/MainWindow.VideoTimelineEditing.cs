@@ -28,6 +28,7 @@ public partial class MainWindow
     {
         if(!VideoCanEdit||_timeline is not {} timeline)return;
         _selectedVideoTrack=null;
+        if(_videoStudio)SelectStudioInspector("video");
         SeekVideoProject(timeline.Offset(index));
     }
 
@@ -73,6 +74,10 @@ public partial class MainWindow
         else if(modifiers==ModifierKeys.None&&e.Key==Key.Space){ToggleVideoPlayback_Click(this,e);}
         else if(!_videoStudio&&!_quickVideo)return false;
         else if(_quickVideo&&HandleQuickVideoKey(e))return true;
+        else if(_videoStudio&&modifiers==ModifierKeys.Control&&e.Key==Key.D)ExecuteVideoEdit("duplicate");
+        else if(_videoStudio&&modifiers==ModifierKeys.None&&e.Key==Key.S)ExecuteVideoEdit("split");
+        else if(_videoStudio&&modifiers==ModifierKeys.None&&e.Key==Key.I)ExecuteVideoEdit("in");
+        else if(_videoStudio&&modifiers==ModifierKeys.None&&e.Key==Key.O)ExecuteVideoEdit("out");
         else if(modifiers==ModifierKeys.Control&&e.Key==Key.Z)ExecuteVideoEdit("undo");
         else if(modifiers==ModifierKeys.Control&&e.Key==Key.Y||modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.Z)ExecuteVideoEdit("redo");
         else if(modifiers==ModifierKeys.None&&e.Key==Key.Delete)ExecuteVideoEdit("delete");
@@ -95,7 +100,7 @@ public partial class MainWindow
         if(VideoStrip==null)return;
         if(e.ViewportWidthChange!=0)UpdateVideoZoom();
         VideoStrip.RefreshScroll();
-        if(_quickVideo && (e.HorizontalChange != 0 || e.ViewportWidthChange != 0 || e.ExtentWidthChange != 0)) QuickFilmScroll();
+        if((_quickVideo||StudioFilmEnabled) && (e.HorizontalChange != 0 || e.ViewportWidthChange != 0 || e.ExtentWidthChange != 0)) QuickFilmScroll();
     }
 
     private void VideoStrip_SizeChanged(object sender,SizeChangedEventArgs e)=>UpdateVideoZoom();

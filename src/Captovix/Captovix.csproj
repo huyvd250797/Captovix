@@ -14,8 +14,8 @@
     <AssemblyName>Captovix</AssemblyName>
     <Product>Captovix</Product>
     <ApplicationIcon>Assets/Captovix-brand-v117.ico</ApplicationIcon>
-    <Version>1.78.4</Version>
-    <ReleaseTitle>Smart Library &amp; Image Workspace</ReleaseTitle>
+    <Version>1.79.1</Version>
+    <ReleaseTitle>Advanced Studio &amp; Editor Personalization</ReleaseTitle>
     <StartupObject>Captovix.Program</StartupObject>
     
     <PublishTrimmed>false</PublishTrimmed>

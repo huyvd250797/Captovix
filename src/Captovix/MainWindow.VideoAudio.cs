@@ -134,6 +134,7 @@ public partial class MainWindow
         _audioLane=lane;
         ClearVideoTrackSelection();
         VideoAudioInspector.IsExpanded=true;
+        SelectStudioInspector("audio");
         VideoStrip.SelectAudio(lane);
         RefreshVideoAudioInspector();
     }
@@ -158,7 +159,7 @@ public partial class MainWindow
             VideoAudioSolo.IsChecked=track.Solo;
             VideoFadeIn.Text=Number(track.FadeIn.TotalSeconds);
             VideoFadeOut.Text=Number(track.FadeOut.TotalSeconds);
-            VideoMusicOptions.Visibility=_audioLane==VideoAudioLane.Music?Visibility.Visible:Visibility.Collapsed;
+            VideoMusicOptions.Visibility=_audioLane is VideoAudioLane.Music or VideoAudioLane.Narration?Visibility.Visible:Visibility.Collapsed;
             VideoMusicName.Text=track.File==null?"Chưa thêm nhạc nền":Path.GetFileName(track.File);
             VideoMusicOffset.Text=Number(track.Offset.TotalSeconds);
             VideoMusicIn.Text=Number(track.InPoint.TotalSeconds);
@@ -242,5 +243,5 @@ public partial class MainWindow
         }catch(Exception error){App.Log(error);SetStatus(error.Message);}
     }
 
-    private void VideoRemoveMusic_Click(object sender,RoutedEventArgs e)=>ApplyAudioTrack(new(VideoAudioLane.Music));
+    private void VideoRemoveMusic_Click(object sender,RoutedEventArgs e)=>ApplyAudioTrack(new(_audioLane is VideoAudioLane.Narration?VideoAudioLane.Narration:VideoAudioLane.Music));
 }

@@ -184,15 +184,17 @@ public partial class MainWindow
         if(!_videoProjectDirty)_videoTimer.Stop();
     }
 
-    private async void SuspendVideoDecoder()
+    private void SuspendVideoDecoder()=>SuspendVideoDecoderCore(false);
+
+    private async void SuspendVideoDecoderCore(bool forcePoster)
     {
-        if(_videoPosterWork!=null||_videoStudio||_videoStudioExiting||_videoDetaching||_videoDecoderSuspended||_quickVideo||_videoFullscreen!=null||_playing||_timeline is not {} timeline)return;
+        if(_videoPosterWork!=null||_videoStudio||_videoStudioExiting||_videoDetaching||(_videoDecoderSuspended&&!forcePoster)||_quickVideo||_videoFullscreen!=null||_playing||_timeline is not {} timeline)return;
         var project=timeline.Project;
         var path=project.Input(timeline.Selected.SourceIndex).Path;
         var (_,at)=timeline.Map(project.Position);
         if(at>=timeline.Selected.End)at=LastVideoFrame(timeline.Selected);
         var (maxWidth,maxHeight)=StudioPosterBudget.Size(VideoOverlay.ActualWidth,VideoOverlay.ActualHeight);
-        ReleaseVideoDecoderForIdle();
+        if(!_videoDecoderSuspended)ReleaseVideoDecoderForIdle();
         using var token=new CancellationTokenSource(TimeSpan.FromSeconds(8));
         _videoPosterWork=token;
         try{
@@ -468,6 +470,7 @@ public partial class MainWindow
         }finally{_syncVideoSeek=false;}
         if(_videoStudio||_quickVideo)VideoStrip.Show(project,_selectedVideoTrack);
         if(_quickVideo)SyncQuickVideo(project);
+        if(_videoStudio&&project!=null)SyncStudioClips(project);
         SyncVideoAudio();
         UpdateVideoMarks();
         VideoViewerTime.Text=VideoTime.Text=project==null?"":$"{VideoTimecode.Format(project.Position)} / {VideoTimecode.Format(project.Duration)} · Đoạn {project.Clips[project.SelectedClip].Number}";
@@ -484,6 +487,7 @@ public partial class MainWindow
         VideoAddClipButton.IsEnabled=editable&&!_addingVideoClips;
         VideoViewerSeek.IsEnabled=VideoSeek.IsEnabled=VideoStrip.IsEnabled=VideoSplitButton.IsEnabled=VideoExportButton.IsEnabled=editable;
         VideoDeleteClipButton.IsEnabled=editable&&_timeline!.Project.Clips.Length>1;
+        StudioDuplicateButton.IsEnabled=StudioTrimInButton.IsEnabled=StudioTrimOutButton.IsEnabled=StudioClipList.IsEnabled=editable;
         VideoUndoButton.IsEnabled=editable&&_timeline!.CanUndo;
         VideoRedoButton.IsEnabled=editable&&_timeline!.CanRedo;
         VideoViewerExportButton.IsEnabled=editable;
@@ -515,14 +519,15 @@ public partial class MainWindow
         int fps=timeline.Selected.SourceIndex==0?_videoItem?.Fps??0:0;
         var minimum=TimeSpan.FromSeconds(1d/(fps>0?fps:30));
         bool changed=command switch{
-            "split"=>timeline.Split(minimum),"in"=>timeline.Trim(true,minimum),"out"=>timeline.Trim(false,minimum),
+            "duplicate"=>timeline.Duplicate(), "split"=>timeline.Split(minimum),"in"=>timeline.Trim(true,minimum),"out"=>timeline.Trim(false,minimum),
             "delete" or "delete-clip"=>timeline.Delete(),"undo"=>timeline.Undo(),"redo"=>timeline.Redo(),_=>false
         };
         if(!changed){
+            if(command=="duplicate")SetStatus("Không thể nhân đôi: vượt giới hạn clip, track hoặc thời lượng.");
             if(command is "split" or "in" or "out")SetStatus("Chọn mốc nằm trong đoạn và giữ ít nhất một khung hình.");
             return;
         }
-        if(command is "delete-clip" or "delete")_selectedVideoTrack=null;
+        if(command is "delete-clip" or "delete" or "duplicate")_selectedVideoTrack=null;
         CommitVideoEdit();
     }
 
@@ -724,11 +729,11 @@ public partial class MainWindow
                 return;
             }
         }
-        var options=_quickVideo?ChooseQuickExport(project,clips):new QuickExportOptions();if(options==null)return;
+        var options=(_quickVideo||_videoStudio)?ChooseQuickExport(project,clips):new QuickExportOptions();if(options==null)return;
         var suffix=selectedOnly?$"-doan-{timeline.Selected.Number}":"-timeline";
         var save=new SaveFileDialog{Filter="Video MP4|*.mp4",DefaultExt=".mp4",FileName=SafeVideoName(item.Title)+suffix};
         if(save.ShowDialog(this)!=true)return;
-        if(project.Inputs.Any(input=>SamePath(input.Path,save.FileName))||project.Cameras.Values.Any(camera=>SamePath(camera.Path,save.FileName))||_store.Items.Any(entry=>SamePath(entry.FilePath,save.FileName))){
+        if(StudioOutputIsSource(project,save.FileName)){
             SetStatus("Chọn tên hoặc thư mục khác để giữ video nguồn.");return;
         }
         using var cancellation=new CancellationTokenSource();

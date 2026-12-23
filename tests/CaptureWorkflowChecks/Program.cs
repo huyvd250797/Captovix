@@ -6,6 +6,11 @@ void Reject(Action action,string name){bool rejected=false;try{action();}catch{r
 var root=Path.Combine(Path.GetTempPath(),"Captovix-Workflow-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
 try{
  var config=CaptureWorkflowStore.Load(root,out var warning);Check(warning==null&&!config.Background&&!config.AutoCopy&&!config.CloseToTray&&!config.StartWithWindows&&!config.StartInTray,"First install opens Editor, no autorun/close-to-tray");
+ Check(config.SmartObjectMorphing,"Fresh editor defaults to automatic object morphing enabled");
+ config.SmartObjectMorphing=false;CaptureWorkflowStore.Save(root,config);
+ Check(!CaptureWorkflowStore.Load(root,out warning).SmartObjectMorphing,"Morphing disabled preference survives restart");
+ config.SmartObjectMorphing=true;CaptureWorkflowStore.Save(root,config);
+ Check(CaptureWorkflowStore.Load(root,out warning).SmartObjectMorphing,"Morphing re-enabled preference survives restart");
  CaptureWorkflowStore.Validate(config);Check(config.Hotkeys.Count==6&&config.Presets.Count==3,"Six legacy action IDs remain compatible; three presets");
  config.CloseToTray=true;config.Background=true;config.AutoCopy=true;config.StartWithWindows=true;config.StartInTray=true;config.Hotkeys[1]=new(PhotoAction.Region,true,3,0x41);
  var displays=new[]{new WorkflowDisplay("A",new(-1920,0,1920,1080),96,96,"monitorA"),new WorkflowDisplay("B",new(0,0,2560,1440),144,144,"monitorB")};
@@ -181,9 +186,9 @@ try{
  var edited=Path.Combine(root,"ordered.cvxvideo");
  ordered.Project.Save(edited);
  var restored=VideoProject.Open(edited);
- Check(restored.Version==8&&restored.Input(1)==input&&restored.Canvas==canvas
+ Check(restored.Version==VideoProject.CurrentVersion&&restored.Input(1)==input&&restored.Canvas==canvas
      &&restored.Clips.SequenceEqual(ordered.Project.Clips)&&restored.Tracks.SequenceEqual(new[]{shifted}),
-     "V8 persists clip numbers, order, canvas, clip layout and annotation timing");
+     "Current schema persists clip numbers, order, canvas, clip layout and annotation timing");
  var title=new VideoMarkTrack(Guid.NewGuid(),Seconds(1),Seconds(3),
      new(VideoMarkKind.Title,.12,.18,.88,.34,"Bước 1 — Mở cửa sổ Cài đặt",0){TextFrame=true,
         Style=VideoInkStyle.Default with{Font="Segoe UI",Bold=true,LineSpacing=1.25,Vertical=1}});
@@ -192,7 +197,7 @@ try{
  var v4=restored with{Version=4,Tracks=[shifted]};
  v4.Save(legacy);
  Check(new VideoTimeline(VideoProject.Open(legacy)).Project.Tracks.SequenceEqual(new[]{shifted}),
-     "V4 opens and preserves annotation times while upgrading to V8");
+     "V4 opens and preserves annotation times while upgrading to the current schema");
  Check(ordered.SetTrack(title)&&ordered.SetTrack(callout),"A title and a callout with an independent tail can be added");
  ordered.Project.Save(edited);
  var styled=VideoProject.Open(edited);
@@ -263,7 +268,7 @@ try{
      new VideoRange(TimeSpan.Zero,Seconds(3))],Position=TimeSpan.Zero};
  legacyInk.Save(legacy);
  var converted=new VideoTimeline(VideoProject.Open(legacy)).Project;
- Check(converted.Version==8&&converted.Clips[0].Number==1&&converted.Clips[0].Marks==null
+ Check(converted.Version==VideoProject.CurrentVersion&&converted.Clips[0].Number==1&&converted.Clips[0].Marks==null
      &&converted.Tracks is [{Start.Ticks:0} migrated]&&migrated.End==Seconds(6)&&migrated.Mark==mark,
      "V2 whole-clip marks migrate to independent tracks at the correct timeline position");
  var fit=new VideoCanvasLayout(VideoAspect.Portrait,VideoFit.Fit,"#26364B");
@@ -303,7 +308,7 @@ try{
  var audioPath=Path.Combine(root,"audio.cvxvideo");
  audioTimeline.Project.Save(audioPath);
  var loadedAudio=VideoProject.Open(audioPath);
- Check(loadedAudio.Version==8&&VideoAudioPlan.Settings(loadedAudio,VideoAudioLane.System).Cuts.SequenceEqual(systemTrack.Cuts)
+ Check(loadedAudio.Version==VideoProject.CurrentVersion&&VideoAudioPlan.Settings(loadedAudio,VideoAudioLane.System).Cuts.SequenceEqual(systemTrack.Cuts)
      &&VideoAudioPlan.Settings(loadedAudio,VideoAudioLane.Music).File==musicPath,"V4 saves audio track settings");
  var previousAudio=Path.Combine(root,"previous-audio.cvxvideo");
  (baseAudio with {Version=3}).Save(previousAudio);

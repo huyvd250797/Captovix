@@ -7,6 +7,13 @@ namespace Captovix;
 
 internal static class VideoMarkRendering
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string,BitmapSource> Images=new();
+    private static BitmapSource ImageFor(VideoMark mark)=>Images.GetValue(mark.ImagePng??throw new InvalidDataException("Thiếu dữ liệu ảnh lớp."),data=>{
+        using var stream=new MemoryStream(Convert.FromBase64String(data));
+        var image=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+        if(image.PixelWidth>4096||image.PixelHeight>4096)throw new InvalidDataException("Lớp ảnh vượt 4096 px.");
+        image.Freeze();return image;
+    });
     internal static Rect Region(VideoMark mark,double width,double height)=>
         new(new Point(mark.X1*width,mark.Y1*height),new Point(mark.X2*width,mark.Y2*height));
 
@@ -99,6 +106,10 @@ internal static class VideoMarkRendering
         using(var dc=drawing.Open()){
             dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,width,height));
             foreach(var mark in marks.Where(mark=>!mark.SamplesVideo)){
+                if(mark.Kind==VideoMarkKind.Image){
+                    dc.PushOpacity(mark.Style.Opacity/100);
+                    dc.DrawImage(ImageFor(mark),Region(mark,width,height));dc.Pop();continue;
+                }
                 var annotation=AnnotationFor(mark,width,height);
                 if(mark.Kind==VideoMarkKind.Spotlight){
                     var outside=new CombinedGeometry(GeometryCombineMode.Exclude,

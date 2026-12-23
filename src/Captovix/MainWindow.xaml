@@ -16,6 +16,17 @@
 <Button Content="░ Làm mờ" Tag="Blur" Click="VideoTool_Click" Padding="5,3" FontSize="11"/>
 <Button Content="Vẽ tự do" Tag="Freehand" Click="VideoTool_Click"/><Button Content="Highlight" Tag="Highlight" Click="VideoTool_Click"/><Button Content="Spotlight" Tag="Spotlight" Click="VideoTool_Click"/><Button Content="Phóng đại" Tag="Magnifier" Click="VideoTool_Click"/><Button Content="⌗ Crop" Tag="Crop" Click="VideoTool_Click" Padding="5,3" FontSize="11"/>
 </WrapPanel><Border Grid.Column="2" Width="{Binding ActualWidth,ElementName=CaptureActions}" IsHitTestVisible="False"/></Grid>
+  <Border x:Name="StudioHeader" Grid.Row="0" Grid.ColumnSpan="3" Visibility="Collapsed" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,0,0,5">
+   <DockPanel>
+    <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+     <Button Content="Nguồn" Tag="sources" Click="StudioLayout_Click" ToolTip="Ẩn/hiện bảng clip"/>
+     <Button Content="Thuộc tính" Tag="inspector" Click="StudioLayout_Click" ToolTip="Ẩn/hiện Inspector"/>
+     <Button Content="Timeline" Tag="timeline" Click="StudioLayout_Click" ToolTip="Ẩn/hiện timeline"/>
+     <Button Content="Đặt lại bố cục" Tag="reset" Click="StudioLayout_Click"/>
+    </WrapPanel>
+    <WrapPanel x:Name="StudioHeaderProjectActions" VerticalAlignment="Center"><Button Content="Xuất vùng…" Tag="mp4" Click="StudioRangeExport_Click"/><Button Content="Xuất GIF…" Tag="gif" Click="StudioRangeExport_Click"/><Image Source="{DynamicResource BrandMark}" Width="22" Height="22" Margin="0,0,9,0" VerticalAlignment="Center"/><TextBlock Text="Captovix Studio" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/></WrapPanel>
+   </DockPanel>
+  </Border>
   <GridSplitter x:Name="MainInspectorSplitter" Grid.Column="1" Grid.Row="2" Grid.RowSpan="1" Width="6" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" DragCompleted="Sidebar_Resized"/>
   <Grid Grid.Row="2" x:Name="WorkspaceGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="190" MinWidth="0" x:Name="LibraryColumn"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*" MinWidth="300"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="180"/><RowDefinition Height="6"/><RowDefinition Height="0" x:Name="FilmstripRow"/></Grid.RowDefinitions><GridSplitter x:Name="LibrarySplitter" Grid.Column="1" Width="4" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" DragCompleted="Sidebar_Resized"/><GridSplitter x:Name="FilmstripSplitter" Grid.Row="1" Grid.ColumnSpan="3" Height="6" Background="{DynamicResource Line}" Cursor="SizeNS" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" DragCompleted="Sidebar_Resized"/><Border Style="{StaticResource Panel}" Padding="5" x:Name="LibraryPane"><DockPanel>
@@ -35,6 +46,19 @@
      <ListBox.ItemTemplate><DataTemplate><StackPanel x:Name="TileRoot" ToolTip="{Binding Created}"><Border Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}},Path=Tag}" Background="{DynamicResource Soft}" CornerRadius="4"><Grid><TextBlock Text="{Binding Badge}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontWeight="SemiBold"/><Image Source="{Binding Thumbnail}" Stretch="Uniform" Loaded="LibraryThumb_Loaded" DataContextChanged="LibraryThumb_ContextChanged" MouseEnter="LibraryThumb_Hover"/><Button x:Name="TileReorder" Visibility="Hidden" Content="≡" Tag="{Binding}" ToolTip="Kéo để đổi vị trí trong thư viện" HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="24" Height="22" MinWidth="24" MinHeight="22" Padding="0" Margin="2" PreviewMouseLeftButtonDown="WorkspaceGrip_Down" PreviewMouseMove="WorkspaceGrip_Move" PreviewMouseLeftButtonUp="WorkspaceGrip_Up"/><Button x:Name="TileStar" Visibility="Hidden" Content="{Binding FavoriteGlyph}" Tag="{Binding}" Click="FavoriteMedia_Click" HorizontalAlignment="Left" VerticalAlignment="Top" ToolTip="Đánh dấu yêu thích" Margin="2" MinWidth="26" MinHeight="26" Padding="3,0"/><Button x:Name="TileVideoThumbnail" Visibility="Collapsed" Content="▧" Tag="{Binding}" Click="VideoThumbnail_Click" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="Đổi ảnh đại diện của ô video trong Thư viện" Margin="2" Padding="3,0" MinWidth="26" MinHeight="24"/><Button x:Name="TileDelete" Visibility="Hidden" Content="×" Tag="{Binding}" Click="DeleteMediaTile_Click" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Xóa ảnh/video này" Margin="2" MinWidth="26" MinHeight="26" Padding="3,0" FontSize="16"/></Grid></Border><TextBlock Text="{Binding Title}" FontWeight="Medium" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" FontSize="10.5"/><TextBlock Text="{Binding CompactDetail}" FontSize="9.5" Foreground="{DynamicResource Muted}" Margin="0,1,0,0"/></StackPanel><DataTemplate.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsVideo}" Value="True"/><Condition Binding="{Binding IsMouseOver,ElementName=TileRoot}" Value="True"/></MultiDataTrigger.Conditions><Setter TargetName="TileVideoThumbnail" Property="Visibility" Value="Visible"/></MultiDataTrigger><Trigger SourceName="TileRoot" Property="IsMouseOver" Value="True"><Setter TargetName="TileReorder" Property="Visibility" Value="Visible"/><Setter TargetName="TileStar" Property="Visibility" Value="Visible"/><Setter TargetName="TileDelete" Property="Visibility" Value="Visible"/></Trigger><DataTrigger Binding="{Binding IsKeyboardFocusWithin,RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="TileReorder" Property="Visibility" Value="Visible"/><Setter TargetName="TileStar" Property="Visibility" Value="Visible"/><Setter TargetName="TileDelete" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
     </ListBox>
    </DockPanel></Border>
+   <Border x:Name="StudioSourcesPane" Grid.Row="0" Grid.Column="0" Visibility="Collapsed" Style="{StaticResource Panel}" Padding="8">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Top"><TextBlock Text="Clip dự án" FontSize="14" FontWeight="SemiBold" Margin="3,3,3,8"/>
+      <Button Content="+ Nhập MP4" Click="VideoAddClip_Click" Margin="2,0,2,6"/>
+      <TextBlock x:Name="StudioSourceCount" Foreground="{DynamicResource Muted}" Margin="3,0,3,5"/>
+     </StackPanel>
+     <TabControl x:Name="StudioSourcesTabs"><TabItem Header="Clip"><ListBox x:Name="StudioClipList" SelectionChanged="StudioClip_Changed" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Clip trong dự án"/></TabItem>
+ <TabItem Header="Lớp"><DockPanel><WrapPanel DockPanel.Dock="Bottom"><Button Content="Hiện/Ẩn" Tag="visible" Click="StudioLayerAction_Click"/><Button Content="Khóa/Mở" Tag="lock" Click="StudioLayerAction_Click"/><Button Content="↑" Tag="up" Click="StudioLayerAction_Click" ToolTip="Đưa lớp lên trên"/><Button Content="↓" Tag="down" Click="StudioLayerAction_Click" ToolTip="Đưa lớp xuống dưới"/></WrapPanel><ListBox x:Name="StudioLayerList" SelectionChanged="StudioLayer_Changed" DisplayMemberPath="Label" VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Các lớp ảnh và chú thích"/></DockPanel></TabItem></TabControl>
+    </DockPanel>
+   </Border>
+   <Border x:Name="StudioTimelineDock" Grid.Row="2" Grid.ColumnSpan="3" Visibility="Collapsed" Style="{StaticResource Panel}" Padding="6" ClipToBounds="True">
+    <Grid x:Name="StudioTimelineGrid"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions></Grid>
+   </Border>
    <Border Grid.Column="2" Style="{StaticResource Panel}" x:Name="EditorPane"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="6,2"><TextBlock x:Name="DocumentTitle" Text="Không gian làm việc" FontWeight="SemiBold" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="420"/><TextBlock x:Name="SavedLabel" Foreground="#23946E" HorizontalAlignment="Right" FontSize="10"/></DockPanel>
     
@@ -85,26 +109,27 @@
  <WrapPanel x:Name="VideoStudioCommands" Visibility="Collapsed">
   <Button x:Name="VideoAddClipButton" Content="Thêm clip" Click="VideoAddClip_Click"/>
   <Button x:Name="VideoSplitButton" Content="Split" Tag="split" Click="VideoEdit_Click" ToolTip="Tách đoạn tại vạch phát"/>
+  <Button x:Name="StudioDuplicateButton" Content="Nhân đôi" Tag="duplicate" Click="VideoEdit_Click" Visibility="Collapsed" ToolTip="Nhân đôi clip và chú thích trong đoạn vào cuối timeline"/>
+  <Button x:Name="StudioTrimInButton" Content="Cắt đầu" Tag="in" Click="VideoEdit_Click" Visibility="Collapsed"/>
+  <Button x:Name="StudioTrimOutButton" Content="Cắt cuối" Tag="out" Click="VideoEdit_Click" Visibility="Collapsed"/>
   <Button x:Name="VideoDeleteClipButton" Content="Xóa đoạn" Tag="delete-clip" Click="VideoEdit_Click"/>
   <Button x:Name="VideoUndoButton" Content="Hoàn tác" Tag="undo" Click="VideoEdit_Click"/>
   <Button x:Name="VideoRedoButton" Content="Làm lại" Tag="redo" Click="VideoEdit_Click" ToolTip="Ctrl+Y"/>
   <Button x:Name="VideoExportClipButton" Content="Xuất đoạn" Tag="clip" Click="ExportVideo_Click"/>
   <Button x:Name="VideoExportButton" Content="Xuất timeline MP4" Click="ExportVideo_Click" Style="{StaticResource Primary}"/>
  </WrapPanel>
- <StackPanel x:Name="VideoStudioTimeline" Visibility="Collapsed">
- <WrapPanel>
+ <DockPanel x:Name="VideoStudioTimeline" Visibility="Collapsed" LastChildFill="True">
+ <WrapPanel DockPanel.Dock="Top">
+  <CheckBox x:Name="StudioFilmToggle" Content="Ảnh clip" Click="StudioFilmToggle_Click" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0,8,0" ToolTip="Tải ảnh xem trước cho vùng Timeline đang thấy; tùy chọn để giảm tải máy"/>
+  <TextBlock x:Name="StudioTimelineTitle" Text="Timeline" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,12,0" Visibility="Collapsed"/>
   <Button Content="−" Tag="out" Click="VideoZoom_Click" ToolTip="Thu nhỏ timeline"/>
   <Button x:Name="VideoZoomReset" Content="100%" Tag="fit" Click="VideoZoom_Click" ToolTip="Vừa timeline"/>
   <Button Content="+" Tag="in" Click="VideoZoom_Click" ToolTip="Phóng to timeline"/>
   <Button x:Name="VideoMusicButton" Content="Thêm nhạc nền" Click="VideoAddMusic_Click"/><TextBlock x:Name="VideoAudioStatus" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Muted}"/>
  </WrapPanel>
- <ScrollViewer x:Name="VideoStripScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MaxHeight="238" SizeChanged="VideoStrip_SizeChanged" ScrollChanged="VideoStrip_Scrolled">
-  <local:VideoTimelineStrip x:Name="VideoStrip" Height="57" Focusable="True" ContextMenuOpening="VideoStrip_Menu">
-   <local:VideoTimelineStrip.ContextMenu><ContextMenu><MenuItem Header="Split" Tag="split" Click="VideoEdit_Click"/></ContextMenu></local:VideoTimelineStrip.ContextMenu>
-  </local:VideoTimelineStrip>
- </ScrollViewer>
- <Slider Style="{StaticResource PercentageSlider}" x:Name="VideoSeek" Minimum="0" Maximum="0" SmallChange="0.033" LargeChange="1" IsMoveToPointEnabled="True" ValueChanged="VideoSeek_Changed" AutomationProperties.Name="Vị trí trên timeline"/>
- <WrapPanel>
+
+ <Slider DockPanel.Dock="Top" Style="{StaticResource PercentageSlider}" x:Name="VideoSeek" Minimum="0" Maximum="0" SmallChange="0.033" LargeChange="1" IsMoveToPointEnabled="True" ValueChanged="VideoSeek_Changed" AutomationProperties.Name="Vị trí trên timeline"/>
+ <WrapPanel x:Name="VideoTimelineProjectRow" DockPanel.Dock="Top">
   <TextBlock x:Name="VideoTime" VerticalAlignment="Center" Margin="4,0,10,0"/>
   <Button x:Name="VideoOpenProjectButton" Content="Mở dự án" Click="OpenVideoProject_Click"/>
   <Button x:Name="VideoSaveProjectButton" Content="Lưu dự án" Click="SaveVideoProject_Click"/>
@@ -113,7 +138,12 @@
   <Button x:Name="ListenSystemButton" Content="Nghe tiếng máy" Tag="System" Click="ListenRecordingAudio_Click"/>
   <Button x:Name="VideoMarkersButton" Content="Mốc" Click="VideoMarkers_Click" Visibility="Collapsed"/>
  </WrapPanel>
- </StackPanel>
+ <ScrollViewer x:Name="VideoStripScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MaxHeight="238" SizeChanged="VideoStrip_SizeChanged" ScrollChanged="VideoStrip_Scrolled">
+  <local:VideoTimelineStrip x:Name="VideoStrip" Height="57" Focusable="True" ContextMenuOpening="VideoStrip_Menu">
+   <local:VideoTimelineStrip.ContextMenu><ContextMenu><MenuItem Header="Split" Tag="split" Click="VideoEdit_Click"/></ContextMenu></local:VideoTimelineStrip.ContextMenu>
+  </local:VideoTimelineStrip>
+ </ScrollViewer>
+ </DockPanel>
  <DockPanel x:Name="VideoExportStatus" Visibility="Collapsed" Margin="4,2">
   <Button x:Name="VideoCancelExportButton" Content="Hủy xuất" Click="CancelVideoExport_Click" DockPanel.Dock="Right"/>
   <TextBlock x:Name="VideoExportLabel" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -136,11 +166,21 @@
 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="30"/><Setter Property="Margin" Value="3"/><Setter Property="Padding" Value="7,5"/><Setter Property="FontSize" Value="11"/></Style>
 </StackPanel.Resources>
      <StackPanel x:Name="VideoInspector" Visibility="Collapsed">
+      <TextBlock Text="Thuộc tính" FontSize="15" FontWeight="SemiBold" Margin="3,0,3,7"/>
+      <WrapPanel x:Name="StudioInspectorTabs" Margin="0,0,0,6">
+       <Button Content="Video" Tag="video" Click="StudioInspector_Click"/>
+       <Button Content="Chú thích" Tag="marks" Click="StudioInspector_Click"/>
+       <Button Content="Âm thanh" Tag="audio" Click="StudioInspector_Click"/>
+       <Button Content="Hiệu ứng" Tag="effects" Click="StudioInspector_Click"/>
+      </WrapPanel>
+      <StackPanel x:Name="StudioMarksPanel" Visibility="Collapsed">
       <Expander Header="Đã lưu · mẫu của công cụ" IsExpanded="True">
        <StackPanel><Button x:Name="VideoSaveToolStar" Content="☆ Lưu công cụ hiện tại" Click="VideoSaveToolStar_Click"/>
         <WrapPanel x:Name="VideoFavoriteTiles"/>
        </StackPanel>
       </Expander>
+      </StackPanel>
+      <StackPanel x:Name="StudioEffectsPanel" Visibility="Collapsed">
       <Expander Header="Camera · hình trong hình" Style="{StaticResource InspectorExpander}">
        <StackPanel>
         <TextBlock x:Name="CameraName" TextTrimming="CharacterEllipsis"/>
@@ -167,6 +207,14 @@
         <WrapPanel><Button Content="Thêm tại đầu phát" Click="VideoCueAdd_Click"/><Button Content="Xóa chỉ dẫn tại đây" Click="RemoveVideoCue_Click"/><Button Content="Đến marker…" Click="VideoMarkers_Click"/></WrapPanel>
        </StackPanel>
       </Expander>
+      </StackPanel>
+      <StackPanel x:Name="StudioVideoPanel">
+ <Expander Header="Chuyển cảnh đầu đoạn" IsExpanded="False"><StackPanel>
+ <ComboBox x:Name="StudioTransition" SelectedIndex="0"><ComboBoxItem Content="Cut"/><ComboBoxItem Content="Cross Dissolve"/><ComboBoxItem Content="Slide Left"/><ComboBoxItem Content="Wipe Left"/></ComboBox>
+ <TextBlock Text="Thời lượng (0.05–3 giây)"/><TextBox x:Name="StudioTransitionSeconds" Text="0.4"/>
+ <Button Content="Áp dụng chuyển cảnh" Click="StudioTransition_Click"/>
+ <Button Content="Xem bản dựng có hiệu ứng…" Click="StudioReview_Click"/>
+ </StackPanel></Expander>
       <Expander Header="Chuyển động &amp; tốc độ" IsExpanded="True" Style="{StaticResource InspectorExpander}">
        <StackPanel Margin="0,6">
         <TextBlock x:Name="VideoMotionClip" FontWeight="SemiBold"/>
@@ -187,9 +235,11 @@
         <ListBox x:Name="VideoMotionKeys" MaxHeight="120" SelectionChanged="VideoMotionKeys_Changed"/>
        </StackPanel>
       </Expander>
+      </StackPanel>
+      <StackPanel x:Name="StudioAudioPanel" Visibility="Collapsed"><WrapPanel><Button Content="Thu thuyết minh…" Click="StudioNarration_Click"/><Button Content="Nhập thuyết minh…" Click="StudioNarrationImport_Click"/></WrapPanel>
       <Expander x:Name="VideoAudioInspector" Header="Âm thanh" IsExpanded="False">
        <StackPanel>
-        <ComboBox x:Name="VideoAudioLanePicker" SelectionChanged="VideoAudioLane_Changed"><ComboBoxItem Content="Âm thanh gốc"/><ComboBoxItem Content="Micro"/><ComboBoxItem Content="Tiếng máy"/><ComboBoxItem Content="Nhạc nền"/></ComboBox>
+        <ComboBox x:Name="VideoAudioLanePicker" SelectionChanged="VideoAudioLane_Changed"><ComboBoxItem Content="Âm thanh gốc"/><ComboBoxItem Content="Micro"/><ComboBoxItem Content="Tiếng máy"/><ComboBoxItem Content="Nhạc nền"/><ComboBoxItem Content="Thuyết minh"/></ComboBox>
         <local:PercentField x:Name="VideoAudioVolume" Label="Âm lượng (%)" Maximum="200"/>
         <WrapPanel><CheckBox x:Name="VideoAudioMute" Content="Mute" Click="VideoAudioToggle_Click"/><CheckBox x:Name="VideoAudioSolo" Content="Solo" Click="VideoAudioToggle_Click"/></WrapPanel>
         <UniformGrid Columns="2"><StackPanel><TextBlock Text="Fade vào · giây"/><TextBox x:Name="VideoFadeIn"/></StackPanel><StackPanel><TextBlock Text="Fade ra · giây"/><TextBox x:Name="VideoFadeOut"/></StackPanel></UniformGrid>
@@ -203,6 +253,17 @@
         <ListBox x:Name="VideoAudioCuts" MaxHeight="94" AutomationProperties.Name="Các khoảng đã cắt"/>
        </StackPanel>
       </Expander>
+      </StackPanel>
+      <StackPanel x:Name="StudioTrackPanel" Visibility="Collapsed">
+ <Button Content="+ Ảnh / Logo…" Click="StudioImage_Click"/>
+ <Expander Header="Vị trí / kích thước lớp"><StackPanel><UniformGrid Columns="2"><StackPanel><TextBlock Text="Trái (%)"/><TextBox x:Name="StudioLayerX"/></StackPanel><StackPanel><TextBlock Text="Trên (%)"/><TextBox x:Name="StudioLayerY"/></StackPanel><StackPanel><TextBlock Text="Rộng (%)"/><TextBox x:Name="StudioLayerWidth"/></StackPanel><StackPanel><TextBlock Text="Cao (%)"/><TextBox x:Name="StudioLayerHeight"/></StackPanel></UniformGrid><Button Content="Áp dụng vị trí lớp" Click="StudioLayerGeometry_Click"/></StackPanel></Expander>
+ <Expander Header="Hiệu ứng lớp đang chọn"><StackPanel>
+ <TextBlock Text="Xuất hiện"/><ComboBox x:Name="StudioEntrance" SelectedIndex="0"><ComboBoxItem Content="Ngay lập tức"/><ComboBoxItem Content="Mờ dần"/></ComboBox>
+ <TextBlock Text="Biến mất"/><ComboBox x:Name="StudioExitAnimation" SelectedIndex="0"><ComboBoxItem Content="Ngay lập tức"/><ComboBoxItem Content="Mờ dần"/></ComboBox>
+ <TextBlock Text="Thời lượng hiệu ứng (giây)"/><TextBox x:Name="StudioAnimationSeconds" Text="0.25"/>
+ <Button Content="Áp dụng hiệu ứng lớp" Click="StudioAnimation_Click"/>
+ </StackPanel></Expander>
+       <WrapPanel><Button Content="Nhập SRT" Click="StudioImportSrt_Click"/><Button Content="Xuất SRT" Click="StudioExportSrt_Click"/><Button Content="+ Phụ đề" Click="StudioAddSubtitle_Click"/></WrapPanel>
       <StackPanel x:Name="VideoTrackInspector" Visibility="Collapsed">
        <Separator/><TextBlock x:Name="VideoTrackTitle" FontWeight="SemiBold" FontSize="15"/>
        <TextBlock x:Name="VideoTrackTextLabel" Text="Nội dung"/><TextBox x:Name="VideoTrackText" MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Nội dung chú thích"/>
@@ -248,6 +309,9 @@
        <StackPanel x:Name="VideoLensOptions"><TextBlock Text="Phóng đại · 1,25–8 lần"/><TextBox x:Name="VideoInkZoom"/></StackPanel>
        <WrapPanel><Button x:Name="VideoApplyTrackButton" Content="Áp dụng chú thích" Click="VideoApplyTrack_Click"/><Button x:Name="VideoDeleteTrackButton" Content="Xóa" Click="VideoDeleteTrack_Click"/></WrapPanel>
       </StackPanel>
+      </StackPanel>
+      <StackPanel x:Name="StudioCanvasPanel">
+      <Expander Header="Trích khung hình"><WrapPanel><Button Content="Lưu PNG" Tag="save" Click="StudioSnapshot_Click"/><Button Content="Copy" Tag="copy" Click="StudioSnapshot_Click"/><Button Content="Vào thư viện" Tag="library" Click="StudioSnapshot_Click"/></WrapPanel></Expander>
       <TextBlock Text="Bố cục video" FontWeight="SemiBold" FontSize="15"/>
       <TextBlock Text="Tỷ lệ canvas"/><ComboBox x:Name="VideoAspectPicker" AutomationProperties.Name="Tỷ lệ canvas" SelectionChanged="VideoCanvasChoice_Changed"><ComboBoxItem Content="Theo nguồn chính"/><ComboBoxItem Content="Ngang · 16:9"/><ComboBoxItem Content="Dọc · 9:16"/><ComboBoxItem Content="Vuông · 1:1"/><ComboBoxItem Content="Ngang · 4:3"/></ComboBox>
       <TextBlock Text="Hiển thị"/><ComboBox x:Name="VideoFitPicker" AutomationProperties.Name="Vừa khung hoặc phủ kín" SelectionChanged="VideoCanvasChoice_Changed"><ComboBoxItem Content="Vừa khung · Fit"/><ComboBoxItem Content="Phủ kín · Fill"/></ComboBox>
@@ -264,6 +328,7 @@
        <StackPanel><TextBlock Text="Dưới"/><TextBox x:Name="VideoCropBottom" AutomationProperties.Name="Crop dưới (%)"/></StackPanel>
       </UniformGrid>
       <WrapPanel><Button Content="Áp dụng bố cục" Click="VideoApplyCanvas_Click"/><Button Content="Đặt lại crop" Click="VideoResetCrop_Click"/></WrapPanel>
+     </StackPanel>
      </StackPanel>
      <StackPanel x:Name="EditorProperties" Visibility="Collapsed">
       <StackPanel x:Name="PixelPanel" Visibility="Collapsed" Margin="0,4,0,8"><TextBlock Text="Chọn vùng pixel · ảnh nền" FontWeight="SemiBold"/><WrapPanel><Button Content="▧ Chữ nhật" Tag="PixelRectangle" Click="PixelTool_Click" Padding="5,4"/><Button Content="◯ Ellipse" Tag="PixelEllipse" Click="PixelTool_Click" Padding="5,4"/><Button Content="⌁ Lasso" Tag="PixelLasso" Click="PixelTool_Click" Padding="5,4"/></WrapPanel><TextBlock x:Name="PixelSummary" TextWrapping="Wrap" FontSize="11" Margin="3"/><WrapPanel><Button Content="Copy" Tag="Copy" Click="PixelAction_Click" Padding="7,4"/><Button Content="Cắt" Tag="Cut" Click="PixelAction_Click" Padding="7,4"/><Button Content="Dán" Tag="Paste" Click="PixelAction_Click" Padding="7,4"/><Button Content="Tô" Tag="Fill" Click="PixelAction_Click" Padding="7,4"/><Button Content="Xóa pixel" Tag="Erase" Click="PixelAction_Click" Padding="7,4"/><Button Content="Bỏ chọn" Tag="Clear" Click="PixelAction_Click" Padding="7,4"/></WrapPanel><Button x:Name="PixelFillPaint" Content="Màu tô vùng" Click="PixelFillPaint_Click"/><TextBlock Text="Kéo vùng; kéo trong vùng để di chuyển. Lasso: kéo vẽ đường bao. Copy lấy vùng hiển thị; tô/cắt/xóa tác động ảnh nền, chú thích giữ riêng. Vùng dán là lớp ảnh chọn/kéo/resize được." TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/></StackPanel><Expander x:Name="PrivacyReviewPanel" Header="Kiểm tra trước khi chia sẻ" IsExpanded="False" Margin="0,0,0,10" Style="{StaticResource InspectorExpander}"><StackPanel><TextBlock x:Name="PrivacyReview" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Warning}" Margin="3,6"/><Button Content="Kiểm tra ảnh ở 100%" Click="PrivacyReview_Click" ToolTip="Bỏ selection, xem Actual Pixels trong Editor hiện tại"/></StackPanel></Expander>
@@ -372,7 +437,11 @@
      </StackPanel></ScrollViewer>
    </DockPanel></Border>
   <DockPanel Grid.ColumnSpan="3" Grid.Row="3" Margin="3,3,3,0"><TextBlock Text="© 2026 HuyVo" VerticalAlignment="Center" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="11"/><Button Padding="5,2" FontSize="10" MinHeight="22" x:Name="UpdateFooterButton" Content="↻ Cập nhật" DockPanel.Dock="Right" Click="UpdateFooter_Click" Margin="6,0"/><Button x:Name="LicenseFooterButton" Content="Bản quyền" Click="License_Click" DockPanel.Dock="Right" Padding="5,2" FontSize="10" MinHeight="22" Margin="3,0"/><TextBlock x:Name="StatusText" VerticalAlignment="Center" Text="● Sẵn sàng" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/></DockPanel>
- <StackPanel x:Name="SettingsStaging" Visibility="Collapsed"><StackPanel x:Name="OverflowToolStaging" Visibility="Collapsed"><Button Visibility="Collapsed" x:Name="OcrButton" Content="OCR" Click="Ocr_Click" ToolTip="Nhận chữ toàn ảnh hoặc theo vùng · Việt / Anh" Padding="7,4" FontSize="11" Margin="2"/><Button Content="↖ Chọn" Tag="Select" Click="Tool_Click" ToolTip="V · Bất kỳ công cụ nào cũng có thể bấm đối tượng để kéo/sửa; Alt+kéo để vẽ chồng" Padding="7,4" FontSize="11" Margin="2"/><Button Content="◎ Phóng đại" Tag="Magnifier" Click="Tool_Click" ToolTip="M · Phóng vùng ảnh đã áp che" Padding="7,4" FontSize="11" Margin="2"/><Button Content="◉ Spotlight" Tag="Spotlight" Click="Tool_Click" ToolTip="O · Giữ sáng vùng chọn, làm tối bên ngoài" Padding="7,4" FontSize="11" Margin="2"/><Button Content="▰ Highlight" Tag="Highlight" Click="Tool_Click" ToolTip="H" Padding="7,4" FontSize="11" Margin="2"/><Button Content="〰 Vẽ tự do" Tag="Freehand" Click="Tool_Click" ToolTip="F · Giữ chuột trái để vẽ nét" Padding="7,4" FontSize="11" Margin="2"/><Button Content="Canvas…" Click="ExtendCanvas_Click" ToolTip="Mở rộng từng cạnh, nền và tự mở rộng · Ctrl+Alt+E" x:Name="ExtendCanvasButton" Padding="7,4" Margin="2"/></StackPanel><Button x:Name="CopyButton" Visibility="Collapsed" Click="Copy_Click"/><Button x:Name="ExportButton" Visibility="Collapsed" Click="Export_Click"/><Border Style="{StaticResource Panel}" Margin="0,0,0,10" Padding="12,7" x:Name="CaptureSettingsView">
+ <StackPanel x:Name="SettingsStaging" Visibility="Collapsed"><StackPanel x:Name="EditorSettingsView"><TextBlock Text="Trình chỉnh sửa" FontSize="20" FontWeight="SemiBold" Margin="5,6,5,14"/><TextBlock Text="Hành vi công cụ" FontWeight="SemiBold" Margin="5"/>
+ <CheckBox x:Name="MorphingToggle" Style="{StaticResource SettingsToggle}" Content="Tự động chuyển đổi đối tượng" Checked="Morphing_Changed" Unchecked="Morphing_Changed" ToolTip="Bật: đổi hình dạng đối tượng đang chọn. Tắt: chỉ chọn công cụ để vẽ mới. Định dạng vừa dùng luôn được ghi nhớ."/>
+ <TextBlock Text="Bật: Callout đang chọn sẽ đổi thành Khung khi bấm Khung. Tắt: giữ nguyên Callout và dùng Khung để vẽ tiếp. Thay đổi được lưu ngay." TextWrapping="Wrap" Margin="5,8" Foreground="{DynamicResource Muted}"/>
+ <Button Content="Khôi phục hành vi mặc định" Click="ResetMorphing_Click" HorizontalAlignment="Left" Margin="5"/>
+ </StackPanel><StackPanel x:Name="OverflowToolStaging" Visibility="Collapsed"><Button Visibility="Collapsed" x:Name="OcrButton" Content="OCR" Click="Ocr_Click" ToolTip="Nhận chữ toàn ảnh hoặc theo vùng · Việt / Anh" Padding="7,4" FontSize="11" Margin="2"/><Button Content="↖ Chọn" Tag="Select" Click="Tool_Click" ToolTip="V · Bất kỳ công cụ nào cũng có thể bấm đối tượng để kéo/sửa; Alt+kéo để vẽ chồng" Padding="7,4" FontSize="11" Margin="2"/><Button Content="◎ Phóng đại" Tag="Magnifier" Click="Tool_Click" ToolTip="M · Phóng vùng ảnh đã áp che" Padding="7,4" FontSize="11" Margin="2"/><Button Content="◉ Spotlight" Tag="Spotlight" Click="Tool_Click" ToolTip="O · Giữ sáng vùng chọn, làm tối bên ngoài" Padding="7,4" FontSize="11" Margin="2"/><Button Content="▰ Highlight" Tag="Highlight" Click="Tool_Click" ToolTip="H" Padding="7,4" FontSize="11" Margin="2"/><Button Content="〰 Vẽ tự do" Tag="Freehand" Click="Tool_Click" ToolTip="F · Giữ chuột trái để vẽ nét" Padding="7,4" FontSize="11" Margin="2"/><Button Content="Canvas…" Click="ExtendCanvas_Click" ToolTip="Mở rộng từng cạnh, nền và tự mở rộng · Ctrl+Alt+E" x:Name="ExtendCanvasButton" Padding="7,4" Margin="2"/></StackPanel><Button x:Name="CopyButton" Visibility="Collapsed" Click="Copy_Click"/><Button x:Name="ExportButton" Visibility="Collapsed" Click="Export_Click"/><Border Style="{StaticResource Panel}" Margin="0,0,0,10" Padding="12,7" x:Name="CaptureSettingsView">
    <StackPanel>
     <TextBlock Text="Chụp &amp; quay" FontSize="22" FontWeight="SemiBold" Margin="4,4,4,6"/>
     <TextBlock Text="Chọn nguồn, thao tác sau khi chụp và cấu hình video." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="4,0,4,18"/>
@@ -401,7 +470,7 @@
     <TextBlock x:Name="WorkflowStatus" Text="" TextWrapping="Wrap" Margin="5,10" Foreground="{DynamicResource AccentText}"/>
    </StackPanel>
   </Border>
-     <Expander x:Name="HotkeysSettingsView" IsExpanded="True" Header="Phím tắt &amp; chạy nền"><StackPanel Margin="8"><TextBlock Text="Phím chụp" FontWeight="SemiBold" Margin="2,0,2,6"/><StackPanel x:Name="HotkeyRows"/><Expander Header="Phím công cụ" IsExpanded="True" Margin="0,8"><StackPanel x:Name="ToolHotkeyRows"/></Expander><CheckBox x:Name="MorphingToggle" Style="{StaticResource SettingsToggle}" Content="Chuyển đổi đối tượng thông minh" Checked="Morphing_Changed" Unchecked="Morphing_Changed" ToolTip="Giữ màu, viền và kích thước khi chọn công cụ khác."/>
+     <Expander x:Name="HotkeysSettingsView" IsExpanded="True" Header="Phím tắt &amp; chạy nền"><StackPanel Margin="8"><TextBlock Text="Phím chụp" FontWeight="SemiBold" Margin="2,0,2,6"/><StackPanel x:Name="HotkeyRows"/><Expander Header="Phím công cụ" IsExpanded="True" Margin="0,8"><StackPanel x:Name="ToolHotkeyRows"/></Expander>
       <StackPanel><CheckBox Style="{StaticResource SettingsToggle}" x:Name="CloseToTrayToggle" Content="Đóng xuống khay"/><CheckBox Style="{StaticResource SettingsToggle}" x:Name="StartWindowsToggle" Content="Khởi động cùng Windows"/><CheckBox Style="{StaticResource SettingsToggle}" x:Name="StartTrayToggle" Visibility="Collapsed"/></StackPanel>
       <TextBlock Text="Mở app thủ công luôn hiển thị Editor. Khởi động cùng Windows không tự chụp." Foreground="{DynamicResource Muted}" Margin="5"/>
      <WrapPanel><Button Content="Khôi phục mặc định" Click="ResetWorkflow_Click"/><Button Content="Lưu phím tắt" Click="SaveWorkflow_Click"/></WrapPanel></StackPanel></Expander>

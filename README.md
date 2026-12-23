@@ -1,3 +1,75 @@
+# Captovix V1.79.1 — Advanced Studio & Editor Personalization
+
+Bản source candidate nâng cấp từ V1.79.0, triển khai phạm vi đã chốt. Đã kiểm tra biên dịch đích Windows từ Linux; nghiệm thu tương tác, micro và hiệu năng trên Windows vẫn bắt buộc.
+
+- Cài đặt → Trình chỉnh sửa → Hành vi công cụ: **Tự động chuyển đổi đối tượng**, mặc định bật. Đổi công cụ khi tắt không sửa đối tượng; định dạng công cụ vừa dùng vẫn được nhớ. Giá trị người dùng đã lưu được giữ.
+- Studio: lớp ảnh/logo nhúng trong dự án, vị trí/kích thước, khóa/ẩn và thứ tự lớp; phụ đề SRT; hiệu ứng mờ dần vào/ra; Cut/Cross Dissolve/Slide Left/Wipe Left; thu/nhập thuyết minh trên track riêng.
+- Xuất vùng Timeline MP4 hoặc GIF và xem bản dựng đầy đủ hiệu ứng. Đóng native decoder trước khi khôi phục bố cục; hủy thumbnail/audio nền, giữ lưu dữ liệu an toàn.
+- Giữ đủ 27 bộ kiểm thử bắt buộc. Xem `docs/V1.79.1-VALIDATION.md` và `docs/V1.79.1-SCOPE.md` để biết kết quả và giới hạn thực tế.
+
+## Dựng ứng dụng Windows
+
+Đây là ứng dụng WPF Windows, không deploy lên Vercel/Netlify. Cần Windows 10/11 x64, .NET 10 SDK, Python 3, NSIS 3 và mạng để tải NuGet/FFmpeg theo script hiện có. Cấu hình giấy phép công khai được giữ từ baseline; không có khóa bí mật trong source.
+
+1. Giải nén source vào thư mục mới, vào thư mục gốc `Captovix-v1.79.1`.
+2. Chạy `Build.cmd` để dùng quy trình đầy đủ hoặc PowerShell bên dưới để build update candidate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-UpdateCandidate.ps1
+```
+
+3. Các gói được tạo trong `artifacts`. Mỗi lỗi compile/regression sẽ dừng quy trình. Đọc log trong `artifacts/candidate-tests` và `UPDATE-QA-STATUS.txt` trước khi cài hoặc phát hành.
+4. Build Kit chứa cùng source ZIP và checksum; giải nén kit, chạy `Build-Update.cmd` hoặc `Build.cmd`. Wrapper dùng thư mục build mới mỗi lần; không cài hay publish tự động.
+5. Có thể truyền `-LicenseConfigPath`, `-PreviousReleases`, `-UpdateSource`, `-UpdateKind` qua script của kit. Giữ đúng cấu hình nguồn cập nhật đang dùng. Không đưa token hoặc private key vào source.
+
+Kiểm tra nhanh source:
+
+```powershell
+python scripts/Check-EditorContracts.py
+python scripts/Build-Preflight.py
+python scripts/Run-Regression.py --suite ShellLayoutChecks --suite CaptureWorkflowChecks --suite VideoExportChecks --suite QuickVideoEditorWindowsChecks
+```
+
+Chỉ build để phát triển:
+
+```powershell
+dotnet build src/Captovix/Captovix.csproj -c Release -p:Platform=x64 -m:1 -p:BuildInParallel=false
+```
+
+## Cách dùng chức năng mới
+
+- Bấm Settings, chọn **Trình chỉnh sửa**. Bật/tắt Morphing lưu ngay. **Khôi phục hành vi mặc định** bật lại tính năng, không sửa ảnh đang mở.
+- Vào Studio, mở tab **Lớp** ở bảng bên trái. Chọn lớp rồi Hiện/Ẩn, Khóa/Mở, ↑/↓. Lớp trên cùng của danh sách nằm trên khi dựng video. Khóa ngăn sửa, xóa, sắp xếp và kéo thời gian; có thể mở khóa bằng nút riêng.
+- Inspector → Chú thích → **Ảnh/Logo**. Ảnh tối đa 16 MB đầu vào; chuẩn hóa PNG tối đa 2048 px cạnh dài và 8 MB, dự án giới hạn tổng dữ liệu ảnh nhúng. Có thể kéo tay nắm hoặc nhập vị trí/kích thước theo %.
+- Chọn lớp để đặt hiệu ứng xuất hiện/biến mất (mờ dần), thời lượng tối đa 5 giây; dùng Undo/Redo để hoàn tác. Phụ đề SRT giữ khả năng chỉnh text, thời gian, font, màu/nền bằng Inspector.
+- Chọn clip, vào Video → **Chuyển cảnh đầu đoạn**. Đoạn đầu chỉ Cut; chuyển cảnh đoạn sau giữ nguyên tổng thời lượng bằng cách giữ khung cuối đoạn trước trong lúc chuyển sang đoạn mới. Dùng **Xem bản dựng** để xem chuyển cảnh và bản phối chính xác. Preview chỉnh sửa trực tiếp vẫn ưu tiên tua nhanh.
+- Âm thanh → **Thu thuyết minh**: chọn micro, Bắt đầu thu, Dừng & Lưu. Thu tại đầu phát, tự dừng khi hết thời lượng. Hủy sẽ loại tệp tạm. Tệp đã lưu ở `VideoNarrations` dưới thư mục dữ liệu ứng dụng; Undo không xóa nguồn để Redo còn dùng được. Mỗi dự án có một track thuyết minh riêng bên cạnh bốn track cũ; có thể nhập và thay tệp.
+- **Xuất vùng** / **Xuất GIF** trên header: nhập thời gian đầu/cuối theo HH:mm:ss.fff. GIF mặc định 960 px ngang, 15 FPS, không âm thanh. Luồng này dựng đầy đủ dự án trước rồi trích đoạn để giữ đúng hiệu ứng và âm thanh; video dài cần thời gian và dung lượng tạm tương ứng. Có hủy xuất.
+- Kéo giãn, ẩn/hiện panel và đặt lại bố cục. Bố cục Studio lưu riêng trong `video-studio-layout.json`. Không hỗ trợ panel nổi/docking tự do ở phiên bản này.
+
+## Nâng cấp dữ liệu và quay lại
+
+**Không cần chạy migration mới** trên cơ sở dữ liệu. Dự án video được nâng từ schema 8 lên **schema 9** để lưu các lớp và hiệu ứng mới. Đọc được dự án cũ; file gốc được lưu riêng và bản `.bak` tiếp tục theo cơ chế hiện tại. Trước khi cài, sao lưu thư mục dữ liệu bằng chức năng sẵn có. Phiên bản cũ không mở schema 9; muốn quay lại phải dùng bản sao lưu trước nâng cấp, không đổi số version trong JSON.
+
+Ảnh/logo nhúng trong `.cvxvideo`; nguồn MP4, nhạc và thuyết minh vẫn được tham chiếu theo đường dẫn. Khi chuyển máy, copy cả các tệp nguồn và thư mục VideoNarrations. Không xóa nguồn khi Undo.
+
+## GitHub và lần phát triển tiếp theo
+
+Chưa push hoặc phát hành tự động trong lần bàn giao này. Với repository có sẵn: clone/fetch, tạo nhánh nâng cấp, thay source sau khi đối chiếu thay đổi, commit và push bình thường; không force push. Với repo mới: `git init`, `git add .`, commit rồi cấu hình remote theo repository của Boss. Giữ workflow GitHub Actions Windows của source để build runtime chính xác.
+
+Phiên bản kế tiếp trong roadmap: **V1.80.0 — Step-by-Step Documentation**: tạo tài liệu hướng dẫn theo bước, kết hợp ảnh/chú thích, chỉnh nội dung và xuất tài liệu. Hoàn tất nghiệm thu Windows V1.79.1 trước khi chuyển phiên bản. Khi nâng cấp tiếp, gửi lại ZIP V1.79.1 mới nhất.
+
+---
+
+## Lịch sử và hướng dẫn nền tảng
+
+# Captovix V1.79.0 — Advanced Video Studio (source candidate)
+
+- Reorganized Studio with independent clip navigation, preview/transport, grouped inspector, and resizable timeline. Three panels can be resized, hidden and restored; layout is saved separately from image editor.
+- Colored clip/annotation/subtitle lanes, snapping, optional bounded filmstrip, duplicate clip with independent annotation copies, trim shortcuts, editable SRT import/export and studio frame extraction.
+- Exposes existing zoom/pan keyframes, cue effects, audio waveform and mixing, speed/hold/fades, crop and privacy tools in grouped inspector. MP4 export options include 1440p and session recall.
+- Keeps the 27 mandatory candidate suites and recovery gates. Windows compile and runtime pending. See docs/V1.79.0-VALIDATION.md for scope and limitations.
+
 # Captovix V1.78.4 — Smart Library & Image Workspace
 
 - Compact new canvas, independent image duplication, persistent drag ordering, reverse ordered batch copy and region paste Fill.

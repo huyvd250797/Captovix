@@ -47,7 +47,7 @@ internal static class VideoTrimExport
             }finally{if(File.Exists(copy))File.Delete(copy);}
         }
         var requestedDuration=TimeSpan.FromTicks(ranges.Sum(range=>range.Duration.Ticks));
-        var tracks=project.Tracks.Select(track=>track.Slice(timelineStart,timelineStart+requestedDuration))
+        var tracks=project.Tracks.Where(t=>t.Visible).Select(track=>track.Slice(timelineStart,timelineStart+requestedDuration))
             .OfType<VideoMarkTrack>().ToArray();
         var cues=project.ShowCues?VideoCuePlan.Create(project.Clips,project.Cues)
             .Where(c=>c.Cue.Kind!="marker"&&c.End>timelineStart&&c.Start<timelineStart+requestedDuration)
@@ -73,6 +73,7 @@ internal static class VideoTrimExport
         try{
             var composition=new MediaComposition();
             var normalizedClips=new List<string>();
+            var normalizedRanges=new List<VideoRange>();
             var profile=MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
             var inputFiles=new Dictionary<int,StorageFile>();
             var sourceMetadata=new Dictionary<int,VideoProbeInfo>();
@@ -140,7 +141,7 @@ internal static class VideoTrimExport
                         await RenderCameraAsync(ffmpeg!,normalized,picture,camera,range with{End=end},width,height,renderedDuration,cancellation);
                         normalized=picture;
                     }
-                    if(concatenate){offset+=range.Duration;normalizedClips.Add(normalized);continue;}
+                    if(concatenate){offset+=range.Duration;normalizedClips.Add(normalized);normalizedRanges.Add(range);continue;}
                     var transformed=await StorageFile.GetFileFromPathAsync(normalized).AsTask(cancellation);
                     clip=await MediaClip.CreateFromFileAsync(transformed).AsTask(cancellation);
                     if(clip.OriginalDuration>renderedDuration)clip.TrimTimeFromEnd=clip.OriginalDuration-renderedDuration;
@@ -152,6 +153,7 @@ internal static class VideoTrimExport
                 offset+=clip!.TrimmedDuration;
             }
 
+            var orderedLayers=new List<(BlurRegion? Blur,InkRegion? Ink)>();
             for(int i=0;i<tracks.Length;i++){
                 cancellation.ThrowIfCancellationRequested();
                 if(tracks[i].Slice(TimeSpan.Zero,offset) is not {} track)continue;
@@ -162,12 +164,12 @@ internal static class VideoTrimExport
                     int left=(int)Math.Floor(box.Left)&~1,top=(int)Math.Floor(box.Top)&~1;
                     int right=Math.Min(width,((int)Math.Ceiling(box.Right)+1)&~1);
                     int bottom=Math.Min(height,((int)Math.Ceiling(box.Bottom)+1)&~1);
-                    if(right>left&&bottom>top)blurRegions.Add(new(left,top,right-left,bottom-top,track.Start,track.End,mark));
+                    if(right>left&&bottom>top){var region=new BlurRegion(left,top,right-left,bottom-top,track.Start,track.End,mark,track);blurRegions.Add(region);orderedLayers.Add((region,null));}
                     continue;
                 }
                 string png=Path.Combine(work,$"ink-{i}.png");
                 if(!VideoMarkRendering.WritePng([mark],width,height,png))continue;
-                if(needsBlur||concatenate){inkRegions.Add(new(png,track.Start,track.End));continue;}
+                if(needsBlur||concatenate){var region=new InkRegion(png,track.Start,track.End,track.Entrance,track.Exit,track.AnimationSeconds,track.AnimationOffset,track.AnimationLength??track.Length);inkRegions.Add(region);orderedLayers.Add((null,region));continue;}
                 var file=await StorageFile.GetFileFromPathAsync(png).AsTask(cancellation);
                 var ink=await MediaClip.CreateFromImageFileAsync(file,track.Length).AsTask(cancellation);
                 var overlay=new MediaOverlay(ink,new Windows.Foundation.Rect(0,0,width,height),1){Delay=track.Start};
@@ -181,7 +183,9 @@ internal static class VideoTrimExport
                 string manifest=Path.Combine(work,"concat.txt");
                 // Generated relative ASCII names avoid ffconcat quoting of user paths.
                 await File.WriteAllLinesAsync(manifest,normalizedClips.Select(path=>"file '"+Path.GetFileName(path)+"'"),cancellation);
-                await RunFfmpegAsync(ffmpeg!,VideoExportCommands.Concat(manifest,temporary,requestedDuration),requestedDuration,
+                if(normalizedRanges.Skip(1).Any(c=>c.Transition!="cut")){
+                    await RenderTransitionsAsync(ffmpeg!,normalizedClips,normalizedRanges,temporary,outputFps,cancellation);
+                }else await RunFfmpegAsync(ffmpeg!,VideoExportCommands.Concat(manifest,temporary,requestedDuration),requestedDuration,
                     value=>progress.Report(50+value*15),cancellation,"Không ghép được các đoạn thành MP4 liền mạch.",work);
             }else{
             using(File.Create(temporary)){}
@@ -193,9 +197,16 @@ internal static class VideoTrimExport
             if(result!=TranscodeFailureReason.None)
                 throw new IOException($"Windows không xuất được MP4 ({result}). Hãy kiểm tra codec của video nguồn.");
             }
-            if(blurRegions.Count>0||inkRegions.Count>0){
-                var blurred=Path.Combine(work,"blurred.mp4");
-                await ApplyTracksAsync(ffmpeg!,temporary,blurred,blurRegions,inkRegions,offset,needsAudio?new Progress<double>(value=>progress.Report(value*.8)):progress,cancellation);
+            for(int layer=0;layer<orderedLayers.Count;){
+                cancellation.ThrowIfCancellationRequested();
+                var blurred=Path.Combine(work,$"layer-{layer}.mp4");var entry=orderedLayers[layer];
+                var inks=new List<InkRegion>();var effects=new List<BlurRegion>();
+                if(entry.Blur!=null){effects.Add(entry.Blur);layer++;}
+                else while(layer<orderedLayers.Count&&orderedLayers[layer].Ink is {} ink){inks.Add(ink);layer++;}
+                int done=layer;
+                await ApplyTracksAsync(ffmpeg!,temporary,blurred,effects,inks,offset,
+                    new Progress<double>(v=>progress.Report(65+15*(done-1+Math.Clamp((v-82)/17,0,1))/Math.Max(1,orderedLayers.Count))),cancellation);
+                if(temporary!=Path.Combine(work,"composition.mp4"))File.Delete(temporary);
                 temporary=blurred;
             }
             if(needsCues){
@@ -257,8 +268,8 @@ internal static class VideoTrimExport
 
     private static string Seconds(TimeSpan value)=>value.TotalSeconds.ToString("0.#######",CultureInfo.InvariantCulture);
 
-    private sealed record InkRegion(string Path,TimeSpan Start,TimeSpan End);
-    private sealed record BlurRegion(int X,int Y,int Width,int Height,TimeSpan Start,TimeSpan End,VideoMark Mark);
+    private sealed record InkRegion(string Path,TimeSpan Start,TimeSpan End,string Entrance,string Exit,double Fade,TimeSpan AnimationOffset,TimeSpan AnimationLength);
+    private sealed record BlurRegion(int X,int Y,int Width,int Height,TimeSpan Start,TimeSpan End,VideoMark Mark,VideoMarkTrack Track);
 
     internal static string? FindFfmpeg()
     {
@@ -287,14 +298,17 @@ internal static class VideoTrimExport
             string enable=$"gte(t,{Seconds(region.Start)})*lt(t,{Seconds(region.End)})";
             string opacity=(style.Opacity/100).ToString("0.####",CultureInfo.InvariantCulture);
             string next=$"effect{i}";
-            if(region.Mark.Kind==VideoMarkKind.Blur&&style.Effect==2){
+            if(region.Mark.Kind==VideoMarkKind.Blur&&style.Effect==2&&region.Track.Entrance=="none"&&region.Track.Exit=="none"){
                 string color=(region.Mark.Color??"#F54856")[1..];
                 graph.Append($"[{previous}]drawbox=x={region.X}:y={region.Y}:w={region.Width}:h={region.Height}:color=0x{color}@{opacity}:t=fill:enable='{enable}'[{next}];");
                 previous=next;
                 continue;
             }
             string filter;
-            if(region.Mark.Kind==VideoMarkKind.Magnifier){
+            if(region.Mark.Kind==VideoMarkKind.Blur&&style.Effect==2){
+                string color=(region.Mark.Color??"#F54856")[1..];
+                filter=$"crop={region.Width}:{region.Height}:{region.X}:{region.Y},drawbox=x=0:y=0:w=iw:h=ih:color=0x{color}:t=fill";
+            }else if(region.Mark.Kind==VideoMarkKind.Magnifier){
                 int w=Math.Max(2,((int)Math.Round(region.Width/style.Zoom))&~1);
                 int h=Math.Max(2,((int)Math.Round(region.Height/style.Zoom))&~1);
                 int x=(region.X+(region.Width-w)/2)&~1,y=(region.Y+(region.Height-h)/2)&~1;
@@ -307,6 +321,7 @@ internal static class VideoTrimExport
                     filter+=$",scale={w}:{h}:flags=area,scale={region.Width}:{region.Height}:flags=neighbor";
                 }else filter+=$",gblur=sigma={Math.Clamp(Math.Min(region.Width,region.Height)/2,1,style.Strength/2)}";
             }
+            if(region.Track.Entrance!="none"||region.Track.Exit!="none")filter+=","+VideoStudioRenderCommands.AlphaFilter(region.Track);
             if(style.Opacity<100)filter+=$",format=rgba,colorchannelmixer=aa={opacity}";
             graph.Append($"[{previous}]split[b{i}][c{i}];[c{i}]{filter}[r{i}];");
             graph.Append($"[b{i}][r{i}]overlay={region.X}:{region.Y}:enable='{enable}'[{next}];");
@@ -314,9 +329,17 @@ internal static class VideoTrimExport
         }
         for(int i=0;i<inks.Count;i++){
             var ink=inks[i];
-            arguments.AddRange(["-i",ink.Path]);
+            arguments.AddRange(["-loop","1","-framerate","30","-i",ink.Path]);
             string next=$"ink{i}";
-            graph.Append($"[{previous}][{i+1}:v]overlay=0:0:enable='gte(t,{Seconds(ink.Start)})*lt(t,{Seconds(ink.End)})'[{next}];");
+            string image=$"{i+1}:v";
+            double fade=Math.Min(ink.Fade,ink.AnimationLength.TotalSeconds/2);
+            if(fade>0&&(ink.Entrance=="fade"||ink.Exit=="fade")){
+                var track=new VideoMarkTrack(Guid.NewGuid(),ink.Start,ink.End,new(VideoMarkKind.Text,0,0,1,1,"",0)){
+                    Entrance=ink.Entrance,Exit=ink.Exit,AnimationSeconds=ink.Fade,AnimationOffset=ink.AnimationOffset,AnimationLength=ink.AnimationLength};
+                string alpha=VideoStudioRenderCommands.AlphaFilter(track);
+                graph.Append($"[{image}]{alpha}[animated{i}];");image=$"animated{i}";
+            }
+            graph.Append($"[{previous}][{image}]overlay=0:0:shortest=1:enable='gte(t,{Seconds(ink.Start)})*lt(t,{Seconds(ink.End)})'[{next}];");
             previous=next;
         }
         graph.Length--;
@@ -324,11 +347,28 @@ internal static class VideoTrimExport
         await File.WriteAllTextAsync(graphPath,graph.ToString(),cancellation);
         arguments.AddRange(["-filter_complex_threads","1","-filter_complex_script",graphPath,
             "-map",$"[{previous}]","-map","0:a?","-c:a","copy","-c:v","libx264","-preset","fast",
-            "-crf","16","-movflags","+faststart",output]);
+            "-crf","14","-t",Seconds(duration),"-movflags","+faststart",output]);
         await RunFfmpegAsync(executable,arguments,duration,fraction=>progress.Report(82+fraction*17),
             cancellation,"FFmpeg không xuất được track chú thích. Kiểm tra bộ mã hóa libx264.");
     }
 
+    private static async Task RenderTransitionsAsync(string ffmpeg,IReadOnlyList<string> paths,IReadOnlyList<VideoRange> clips,
+        string destination,double fps,CancellationToken token)
+    {
+        string current=paths[0];double elapsed=clips[0].Duration.TotalSeconds;
+        for(int i=1;i<paths.Count;i++){
+            token.ThrowIfCancellationRequested();var clip=clips[i];
+            double fade=Math.Min(clip.TransitionSeconds,Math.Max(1/fps,clip.Duration.TotalSeconds));
+            string next=Path.Combine(Path.GetDirectoryName(destination)!,"transition-"+i+".mp4");
+            string graph=VideoStudioRenderCommands.Transition(clip.Transition,elapsed,fade,fps);
+            await RunFfmpegAsync(ffmpeg,["-i",current,"-i",paths[i],"-filter_complex_threads","1","-filter_complex",graph,
+                "-map","[out]","-an","-t",VideoMotion.Number(elapsed+clip.Duration.TotalSeconds),"-c:v","libx264","-preset","fast","-crf","14",next],
+                TimeSpan.FromSeconds(elapsed+clip.Duration.TotalSeconds),_=>{},token,"Không dựng được chuyển cảnh.");
+            if(current!=paths[0])File.Delete(current);
+            current=next;elapsed+=clip.Duration.TotalSeconds;
+        }
+        File.Move(current,destination,true);
+    }
     internal static Task RunFfmpegAsync(string executable,IReadOnlyList<string> arguments,TimeSpan duration,
         Action<double> progress,CancellationToken cancellation,string errorMessage,string? workingDirectory=null,Action<double>? encoderSpeed=null) =>
         VideoFfmpegRunner.RunAsync(executable,arguments,duration,progress,cancellation,errorMessage,workingDirectory,encoderSpeed);

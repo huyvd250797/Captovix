@@ -30,7 +30,7 @@ internal static class VideoExportIdentity
     }
     internal static bool HasUnmodifiedPicture(VideoProject project,IReadOnlyList<VideoRange> ranges)
     {
-        if(ranges.Count==0||project.Canvas!=VideoCanvasLayout.Default||project.Tracks.Length>0
+        if(ranges.Count==0||project.Canvas!=VideoCanvasLayout.Default||project.Tracks.Any(t=>t.Visible)||VideoStudioRules.HasTransitions(project)
             ||project.Cameras.Values.Any(camera=>camera.Visible)||project.ShowCues&&project.Cues.Any(cue=>cue.Kind!="marker"))return false;
         return ranges.All(clip => (clip.Layout == null || clip.Layout == VideoClipLayout.Default)
             && !clip.Timing.ChangesAudio && clip.Timing.Keys.Length == 0 && clip.Timing.FadeIn == 0 && clip.Timing.FadeOut == 0);

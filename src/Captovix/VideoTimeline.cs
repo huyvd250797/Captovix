@@ -79,6 +79,30 @@ internal sealed class VideoTimeline(VideoProject project)
         var clips=(VideoRange[])Project.Clips.Clone();clips[index]=updated;Change(clips,index,Offset(index));return true;
     }
 
+    // Append a copy rather than shifting absolute-time layers and music.
+    internal bool Duplicate()
+    {
+        var p=Project;var clip=Selected;
+        if(p.Clips.Length>=VideoProject.MaximumClips||p.NextClipNumber==int.MaxValue||
+            p.Duration+clip.Duration>TimeSpan.FromDays(30))return false;
+        var start=Offset(p.SelectedClip);var end=start+clip.Duration;
+        var copied=p.Tracks.Select(t=>t.Slice(start,end)).OfType<VideoMarkTrack>()
+            .Select(t=>t with{Id=Guid.NewGuid(),Start=t.Start+p.Duration,End=t.End+p.Duration}).ToArray();
+        if(p.Tracks.Length+copied.Length>VideoProject.MaximumTracks||!VideoStudioRules.WithinImageBudget(p.Tracks.Concat(copied)))return false;
+        Change([..p.Clips,clip with{Number=p.NextClipNumber}],p.Clips.Length,p.Duration,
+            p with{NextClipNumber=p.NextClipNumber+1,Tracks=[..p.Tracks,..copied]});
+        return true;
+    }
+
+    internal bool AppendTracks(VideoMarkTrack[] tracks)
+    {
+        if(tracks.Length==0||Project.Tracks.Length+tracks.Length>VideoProject.MaximumTracks||!VideoStudioRules.WithinImageBudget(Project.Tracks.Concat(tracks))||
+            tracks.Any(t=>t.Id==Guid.Empty||t.Start<TimeSpan.Zero||t.End>Project.Duration||t.End<=t.Start||!t.Mark.IsValid())||
+            Project.Tracks.Concat(tracks).Select(t=>t.Id).Distinct().Count()!=Project.Tracks.Length+tracks.Length)return false;
+        Change(Project.Clips,Project.SelectedClip,Project.Position,Project with{Tracks=[..Project.Tracks,..tracks]});
+        return true;
+    }
+
     internal bool Delete()
     {
         if(Project.Clips.Length<=1)return false;
@@ -148,25 +172,47 @@ internal sealed class VideoTimeline(VideoProject project)
 
     internal bool SetTrack(VideoMarkTrack track)
     {
-        if(track.Id==Guid.Empty||!track.Mark.IsValid()||track.Start<TimeSpan.Zero
+        if(track.Id==Guid.Empty||!track.ValidState()||!track.Mark.IsValid()||track.Start<TimeSpan.Zero
             ||track.End>Project.Duration||track.End<=track.Start)return false;
         int index=Array.FindIndex(Project.Tracks,item=>item.Id==track.Id);
         if(index<0&&Project.Tracks.Length>=VideoProject.MaximumTracks)return false;
-        if(index>=0&&Project.Tracks[index]==track)return false;
+        if(index>=0&&(Project.Tracks[index].Locked||Project.Tracks[index]==track))return false;
         var tracks=index<0?[..Project.Tracks,track]:(VideoMarkTrack[])Project.Tracks.Clone();
         if(index>=0)tracks[index]=track;
+        if(!VideoStudioRules.WithinImageBudget(tracks))return false;
         Change(Project.Clips,Project.SelectedClip,Project.Position,Project with{Tracks=tracks});
         return true;
     }
 
     internal bool RemoveTrack(Guid id)
     {
+        if(Project.Tracks.Any(track=>track.Id==id&&track.Locked))return false;
         var tracks=Project.Tracks.Where(track=>track.Id!=id).ToArray();
         if(tracks.Length==Project.Tracks.Length)return false;
         Change(Project.Clips,Project.SelectedClip,Project.Position,Project with{Tracks=tracks});
         return true;
     }
 
+    internal bool SetTrackState(Guid id,bool visible,bool locked)
+    {
+        int index=Array.FindIndex(Project.Tracks,t=>t.Id==id);
+        if(index<0||Project.Tracks[index].Visible==visible&&Project.Tracks[index].Locked==locked)return false;
+        var tracks=(VideoMarkTrack[])Project.Tracks.Clone();tracks[index]=tracks[index] with{Visible=visible,Locked=locked};
+        Change(Project.Clips,Project.SelectedClip,Project.Position,Project with{Tracks=tracks});return true;
+    }
+    internal bool MoveTrack(Guid id,int delta)
+    {
+        var tracks=Project.Tracks.ToList();int from=tracks.FindIndex(t=>t.Id==id);int to=from+delta;
+        if(from<0||to<0||to>=tracks.Count||tracks[from].Locked)return false;
+        var item=tracks[from];tracks.RemoveAt(from);tracks.Insert(to,item);
+        Change(Project.Clips,Project.SelectedClip,Project.Position,Project with{Tracks=[..tracks]});return true;
+    }
+    internal bool SetTransition(string kind,double seconds)
+    {
+        var clips=(VideoRange[])Project.Clips.Clone();var value=Selected with{Transition=kind,TransitionSeconds=seconds};
+        if(!VideoStudioRules.ValidTransition(value)||value==Selected)return false;
+        clips[Project.SelectedClip]=value;Change(clips,Project.SelectedClip,Project.Position);return true;
+    }
     internal bool SetCamera(int source,VideoCamera? camera)
     {
         if(source<0||source>Project.AdditionalSources.Length||camera?.IsValid()==false)return false;

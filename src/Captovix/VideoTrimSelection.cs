@@ -7,6 +7,8 @@ internal readonly record struct VideoRange(TimeSpan Start,TimeSpan End)
     public int SourceIndex {get;init;}
     public VideoMark[]? Marks {get;init;}
     public VideoMotion? Motion {get;init;}
+    public string Transition {get;init;}="cut";
+    public double TransitionSeconds {get;init;}=.4;
     internal VideoMotion Timing=>Motion??VideoMotion.Default;
     internal TimeSpan SourceDuration=>End-Start;
     internal TimeSpan MovingDuration=>Timing.Playback(SourceDuration);
@@ -19,7 +21,7 @@ internal readonly record struct VideoRange(TimeSpan Start,TimeSpan End)
     internal bool TrySplit(TimeSpan position,TimeSpan minimum,out VideoRange left,out VideoRange right)
     {
         left=this with{End=position};
-        right=this with{Start=position};
+        right=this with{Start=position,Transition="cut"};
         if(left.SourceDuration<=TimeSpan.Zero||right.SourceDuration<=TimeSpan.Zero)return false;
         if(Motion!=null){
             double fraction=left.SourceDuration.TotalSeconds/SourceDuration.TotalSeconds;
@@ -30,7 +32,7 @@ internal readonly record struct VideoRange(TimeSpan Start,TimeSpan End)
     }
 }
 
-internal enum VideoMarkKind { Frame, Callout, Arrow, Text, Step, Blur, Highlight, Spotlight, Magnifier, Freehand, Title }
+internal enum VideoMarkKind { Frame, Callout, Arrow, Text, Step, Blur, Highlight, Spotlight, Magnifier, Freehand, Title, Image }
 
 internal sealed record VideoInkPoint(double X,double Y)
 {
@@ -95,6 +97,7 @@ internal sealed record VideoInkStyle
 
 internal sealed record VideoMark(VideoMarkKind Kind,double X1,double Y1,double X2,double Y2,string Text,int Number)
 {
+    public string? ImagePng {get;init;}
     public string? Color {get;init;}
     public double FontSize {get;init;}=20;
     public double Stroke {get;init;}=3;
@@ -106,11 +109,11 @@ internal sealed record VideoMark(VideoMarkKind Kind,double X1,double Y1,double X
     internal bool HasText=>Kind is VideoMarkKind.Text or VideoMarkKind.Title or VideoMarkKind.Callout or VideoMarkKind.Step;
     public string? StepLabel {get;init;}
     internal string Label=>Kind switch{
-        VideoMarkKind.Frame=>"Khung",VideoMarkKind.Callout=>"Callout",VideoMarkKind.Arrow=>"Mũi tên",
+        VideoMarkKind.Image=>"Ảnh / Logo",VideoMarkKind.Frame=>"Khung",VideoMarkKind.Callout=>"Callout",VideoMarkKind.Arrow=>"Mũi tên",
         VideoMarkKind.Text=>"Chữ",VideoMarkKind.Title=>"Tiêu đề",VideoMarkKind.Step=>"Bước",VideoMarkKind.Highlight=>"Highlight",
         VideoMarkKind.Spotlight=>"Spotlight",VideoMarkKind.Magnifier=>"Phóng đại",VideoMarkKind.Freehand=>"Vẽ tự do",_=>"Làm mờ"
     };
-    internal bool IsValid()=>Enum.IsDefined(Kind)&&Style!=null&&Style.IsValid()&&(Points==null||Points.Length<=2048
+    internal bool IsValid()=>Enum.IsDefined(Kind)&&(Kind!=VideoMarkKind.Image||VideoStudioRules.ValidImage(ImagePng))&&Style!=null&&Style.IsValid()&&(Points==null||Points.Length<=2048
         &&Points.All(point=>point!=null&&point.IsValid()))&&FontSize is >=8 and <=240&&Stroke is >=1 and <=40
         &&(Color==null||VideoCanvasLayout.IsColor(Color))&&(StepLabel==null||StepLabel.Length<=12)&&Text is {Length:<=500}&&Number is >=0 and <=9999
         &&Valid(X1)&&Valid(Y1)&&Valid(X2)&&Valid(Y2)&&(Tail==null||Tail.IsValid());
@@ -121,12 +124,33 @@ internal sealed record VideoMark(VideoMarkKind Kind,double X1,double Y1,double X
 
 internal sealed record VideoMarkTrack(Guid Id,TimeSpan Start,TimeSpan End,VideoMark Mark)
 {
+    public bool IsSubtitle {get;init;}
+    public bool Visible {get;init;}=true;
+    public bool Locked {get;init;}
+    public string Entrance {get;init;}="none";
+    public string Exit {get;init;}="none";
+    public double AnimationSeconds {get;init;}=.25;
+    public TimeSpan AnimationOffset {get;init;}
+    public TimeSpan? AnimationLength {get;init;}
+    internal double Alpha(TimeSpan at)
+    {
+        var elapsed=(at-Start+AnimationOffset).TotalSeconds;
+        var length=(AnimationLength??Length).TotalSeconds;
+        var fade=Math.Min(AnimationSeconds,length/2);
+        if(fade<=0)return 1;
+        return Math.Min(Entrance=="fade"?Math.Clamp(elapsed/fade,0,1):1,Exit=="fade"?Math.Clamp((length-elapsed)/fade,0,1):1);
+    }
+    internal bool ValidState()=>Entrance is "none" or "fade"&&Exit is "none" or "fade"&&AnimationSeconds is >=0 and <=5
+        &&AnimationOffset>=TimeSpan.Zero&&(AnimationLength==null||AnimationLength>TimeSpan.Zero);
+
     internal TimeSpan Length=>End-Start;
     internal bool IsActive(TimeSpan time)=>Start<=time&&time<End;
     internal VideoMarkTrack? Slice(TimeSpan start,TimeSpan end)
     {
         var left=Start>start?Start:start;
         var right=End<end?End:end;
-        return right>left?this with{Start=left-start,End=right-start}:null;
+        if(right<=left)return null;
+        if(Entrance=="none"&&Exit=="none")return this with{Start=left-start,End=right-start};
+        return this with{Start=left-start,End=right-start,AnimationOffset=AnimationOffset+left-Start,AnimationLength=AnimationLength??Length};
     }
 }

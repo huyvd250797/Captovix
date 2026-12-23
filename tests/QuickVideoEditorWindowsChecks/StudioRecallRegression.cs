@@ -96,6 +96,22 @@ internal static class StudioRecallRegression
         Check(surface.Selected is {Kind:AnnotationKind.Callout,CalloutStyle:CalloutStyle.Ellipse,Color:"#258CFF",Text:""}&&surface.Selected.Id==frameAnnotation.Id,"Cross-object last-used style never copies another object's text");
         surface.SelectIds([]);Invoke("SelectUserTool",EditorTool.Shape);
         Check(session.Document.Annotations.Count==2&&surface.Selected==null,"Unselected tool switch leaves both existing objects unchanged");
+        Stage("Morphing off preserves object and independently recalls drawing style");
+        var workflow=(CaptureWorkflowSettings)Field("_workflow")!;
+        var toggle=(CheckBox)window.FindName("MorphingToggle");
+        Check(new CaptureWorkflowSettings().SmartObjectMorphing,"New user defaults to morphing enabled");
+        toggle.IsChecked=false;
+        Check(!((CaptureWorkflowSettings)Field("_workflow")!).SmartObjectMorphing,"Toggle immediately updates editor behavior");
+        Check(!CaptureWorkflowStore.Load(App.DataRoot,out _).SmartObjectMorphing,"Disabled preference survives store reload");
+        surface.SelectIds([callout.Id],callout.Id);string unchanged=session.Document.Serialize();
+        Invoke("SelectUserTool",EditorTool.Shape);
+        Check(session.Document.Serialize()==unchanged&&surface.Selected==null,"Morphing off selects drawing tool without changing any object");
+        Invoke("SelectUserTool",EditorTool.Callout);
+        Check(session.Document.Serialize()==unchanged,"Drawing tool roundtrip while disabled adds no document edits");
+        var drawingStyle=(Annotation)Invoke("StudioTarget")!;
+        Check(drawingStyle.Kind==AnnotationKind.Callout&&drawingStyle.CalloutStyle==CalloutStyle.Ellipse&&drawingStyle.Color=="#258CFF","Morphing off still restores exact last-used callout variant and color");
+        toggle.IsChecked=true;
+        Check(((CaptureWorkflowSettings)Field("_workflow")!).SmartObjectMorphing&&CaptureWorkflowStore.Load(App.DataRoot,out _).SmartObjectMorphing,"Enabled preference persists and applies without restart");
         Stage("Switch from edited image to real video; await editor save");
         media.SelectedItem=video;
         WaitFor(dispatcher,()=>ReferenceEquals(Field("_videoItem"),video)&&Field("_timeline")!=null&&(Flag("_videoReady")||Flag("_videoDecoderSuspended")),"Actual H.264 source opened");
@@ -104,8 +120,18 @@ internal static class StudioRecallRegression
         var verified=(HashSet<string>)Field("_verifiedVideoSources")!;
         void Enter(){Stage("Enter Studio");Invoke("EnterVideoStudio");WaitFor(dispatcher,()=>Flag("_videoStudio")&&Flag("_videoReady")&&player.Source!=null&&Flag("_cameraOpened")&&cameraPlayer.Source!=null,"Actual Studio main and camera media opened");}
         void Exit(){Stage("Exit Studio and check native decoder release");Invoke("ExitVideoStudio");Check(!Flag("_videoStudio")&&Flag("_videoDecoderSuspended")&&!Flag("_videoReady")&&player.Source==null&&cameraPlayer.Source==null,"Studio exit releases real native video and camera before poster completion");}
-        Enter();Invoke("StartVideoPlayback");WaitFor(dispatcher,()=>Flag("_playing")&&player.Position>TimeSpan.FromMilliseconds(100),"Real Studio playback advances");
-        Exit();WaitFor(dispatcher,()=>Field("_videoPosterWork")==null,"Poster worker completed");
+        Enter();
+        var timelineDock=(Grid)window.FindName("StudioTimelineGrid");
+        var timelinePanel=(FrameworkElement)window.FindName("VideoStudioTimeline");
+        Check(ReferenceEquals(timelinePanel.Parent,timelineDock)&&Flag("_studioLayoutMounted"),"Studio mounts timeline in independent resizable panel");
+        Invoke("StudioLayout_Click",new Button{Tag="timeline"},new RoutedEventArgs());
+        Check(((FrameworkElement)window.FindName("StudioTimelineDock")).Visibility==Visibility.Collapsed,"Timeline panel can be hidden");
+        Invoke("StudioLayout_Click",new Button{Tag="reset"},new RoutedEventArgs());
+        Check(((FrameworkElement)window.FindName("StudioTimelineDock")).Visibility==Visibility.Visible,"Reset restores default timeline");
+        Invoke("StartVideoPlayback");WaitFor(dispatcher,()=>Flag("_playing")&&player.Position>TimeSpan.FromMilliseconds(100),"Real Studio playback advances");
+        Exit();
+        Check(ReferenceEquals(timelinePanel.Parent,window.FindName("VideoTools"))&&!Flag("_studioLayoutMounted"),"Studio exit restores original viewer hierarchy");
+        WaitFor(dispatcher,()=>Field("_videoPosterWork")==null,"Poster worker completed");
         Check(poster.Source!=null&&player.Source==null&&cameraPlayer.Source==null,"Successful poster leaves both native media sources closed");
         Enter();verified.Clear();Exit();WaitFor(dispatcher,()=>Field("_videoPosterWork")==null,"Unavailable verified poster path returned");
         Check(Flag("_videoPosterFailed")&&poster.Source==null&&player.Source==null&&cameraPlayer.Source==null,"Failed poster never reopens either decoder");

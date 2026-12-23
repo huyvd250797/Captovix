@@ -120,17 +120,18 @@ public partial class MainWindow
                 work = Path.Combine(Path.GetTempPath(), "Captovix-snapshot-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(work);
                 path = Path.Combine(work, "render.mp4");
-                var offset = timeline.Offset(index);
+                var offset = VideoStudioRules.HasTransitions(project)?TimeSpan.Zero:timeline.Offset(index);
                 at = project.Position - offset;
-                var last = clip.Duration - TimeSpan.FromMilliseconds(Math.Min(80, clip.Duration.TotalMilliseconds / 2));
+                var snapshotDuration=VideoStudioRules.HasTransitions(project)?project.Duration:clip.Duration;
+                var last = snapshotDuration - TimeSpan.FromMilliseconds(Math.Min(80, snapshotDuration.TotalMilliseconds / 2));
                 if (at > last) at = last;
                 SetStatus("Đang dựng khung hình cùng hiệu ứng của đoạn đã chọn…");
-                await VideoTrimExport.ExportAsync(project, path, [clip], offset, new Progress<double>(), cancel.Token);
+                await VideoTrimExport.ExportAsync(project, path, VideoStudioRules.HasTransitions(project)?project.Clips:[clip], offset, new Progress<double>(), cancel.Token);
             }
             using var decode = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             decode.CancelAfter(TimeSpan.FromSeconds(25));
             var bytes = await ReadVideoFrameAsync(path, at, 8192, 8192, decode.Token);
-            if (!_quickVideo || !VideoCanEdit || !RequireLicense() || !ReferenceEquals(_timeline, timeline) ||
+            if ((!_quickVideo&&!_videoStudio) || !VideoCanEdit || !RequireLicense() || !ReferenceEquals(_timeline, timeline) ||
                 !ReferenceEquals(project, timeline.Project)) return;
             using var stream = new MemoryStream(bytes);
             var frame = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
@@ -172,7 +173,7 @@ public partial class MainWindow
     }
 
     private static bool QuickSourceFrameAllowed(VideoProject project, VideoRange clip) =>
-        project.Tracks.Length == 0 && project.Cameras.Count == 0 &&
+        project.Tracks.All(t=>!t.Visible) && !VideoStudioRules.HasTransitions(project) && project.Cameras.Count == 0 &&
         (!project.ShowCues || project.Cues.All(cue => cue.Kind == "marker")) &&
         project.Canvas == VideoCanvasLayout.Default && (clip.Layout == null || clip.Layout == VideoClipLayout.Default) &&
         (clip.Motion == null || clip.Motion == VideoMotion.Default);

@@ -36,7 +36,7 @@ internal sealed record VideoInput(string Path,VideoSourceIdentity? Identity,Time
 internal sealed record VideoProject(int Version,string SourcePath,VideoSourceIdentity? Source,
     TimeSpan SourceDuration,VideoRange[] Clips,TimeSpan Position,int SelectedClip)
 {
-    internal const int CurrentVersion=8,MaximumClips=1000,MaximumMarks=64,MaximumTracks=256;
+    internal const int CurrentVersion=9,MaximumClips=1000,MaximumMarks=64,MaximumTracks=256;
     public Dictionary<int,VideoCamera> Cameras {get;init;}=[];
     public VideoCue[] Cues {get;init;}=[];
     public bool ShowCues {get;init;}=true;
@@ -81,7 +81,7 @@ internal sealed record VideoProject(int Version,string SourcePath,VideoSourceIde
         foreach(var clip in Clips){
             if(clip.SourceIndex<0||clip.SourceIndex>AdditionalSources.Length||clip.Start<TimeSpan.Zero
                 ||clip.End<=clip.Start||clip.End>Input(clip.SourceIndex).Duration||clip.Motion?.IsValid()==false
-                ||clip.MovingDuration<=TimeSpan.Zero
+                ||!VideoStudioRules.ValidTransition(clip)||clip.MovingDuration<=TimeSpan.Zero
                 ||Version==1&&(clip.Start<previousEnd||clip.Marks is not null)
                 ||clip.Marks is {} marks&&(marks.Length>MaximumMarks||marks.Any(mark=>mark==null||!mark.IsValid())))
                 throw new InvalidDataException("Mốc cắt hoặc chú thích trong dự án không hợp lệ.");
@@ -98,11 +98,11 @@ internal sealed record VideoProject(int Version,string SourcePath,VideoSourceIde
                 ||Clips.Any(clip=>clip.Number<=0||clip.Number>=NextClipNumber||clip.Marks!=null||clip.Layout?.IsValid()==false)
                 ||Clips.Select(clip=>clip.Number).Distinct().Count()!=Clips.Length
                 ||Tracks.Any(track=>track==null||track.Id==Guid.Empty||track.Start<TimeSpan.Zero
-                    ||track.End<=track.Start||track.End>duration||track.Mark==null||!track.Mark.IsValid())
-                ||Tracks.Select(track=>track.Id).Distinct().Count()!=Tracks.Length)
+                    ||track.End<=track.Start||track.End>duration||track.Mark==null||!track.Mark.IsValid()||!track.ValidState())
+                ||Tracks.Select(track=>track.Id).Distinct().Count()!=Tracks.Length||!VideoStudioRules.WithinImageBudget(Tracks))
                 throw new InvalidDataException("Bố cục, tên đoạn hoặc track chú thích không hợp lệ.");
         }
-        if(AudioTracks is null||AudioTracks.Length>4||AudioTracks.Any(track=>track==null||!track.IsValid())
+        if(AudioTracks is null||AudioTracks.Length>5||AudioTracks.Any(track=>track==null||!track.IsValid())
             ||AudioTracks.Select(track=>track.Lane).Distinct().Count()!=AudioTracks.Length)
             throw new InvalidDataException("Dữ liệu track âm thanh không hợp lệ.");
         var selectionStart=TimeSpan.FromTicks(Clips.Take(SelectedClip).Sum(clip=>clip.Duration.Ticks));
@@ -151,5 +151,38 @@ internal sealed record VideoProject(int Version,string SourcePath,VideoSourceIde
             if(keepBackup&&File.Exists(path))File.Replace(temporary,path,path+".bak",ignoreMetadataErrors:true);
             else File.Move(temporary,path,true);
         }finally{File.Delete(temporary);}
+    }
+}
+
+internal static class VideoStudioRules
+{
+    private sealed record ImageCheck(bool Valid);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string,ImageCheck> ImageChecks=new();
+    internal static bool WithinImageBudget(IEnumerable<VideoMarkTrack> tracks)=>tracks.Sum(t=>(long)(t.Mark?.ImagePng?.Length??0))<=24_000_000;
+    internal static bool ValidImage(string? data)
+    {
+        if(data is not {Length:>0 and <=12000000})return false;
+        return ImageChecks.GetValue(data,value=>{
+            try{
+                var bytes=Convert.FromBase64String(value);
+                bool png=bytes.Length is >24 and <=8388608&&bytes.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10});
+                if(!png||bytes.Length<45||!bytes.AsSpan(bytes.Length-8,4).SequenceEqual("IEND"u8))return new(false);
+                int width=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16,4));
+                int height=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20,4));
+                return new(width is >0 and <=4096&&height is >0 and <=4096);
+            }catch(FormatException){return new(false);}
+        }).Valid;
+    }
+
+    internal static bool ValidTransition(VideoRange clip)=>clip.Transition is "cut" or "fade" or "slideleft" or "wipeleft"
+        &&clip.TransitionSeconds is >=.05 and <=3;
+    internal static bool HasTransitions(VideoProject project)=>project.Clips.Skip(1).Any(c=>c.Transition!="cut");
+    internal static bool HasAdvancedTracks(VideoProject project)=>HasTransitions(project)||project.Tracks.Any(t=>t.Mark.Kind==VideoMarkKind.Image||t.Entrance!="none"||t.Exit!="none");
+    internal static (TimeSpan Start,TimeSpan End) Range(string from,string to,TimeSpan duration)
+    {
+        bool Parse(string text,out TimeSpan value)=>TimeSpan.TryParse(text,System.Globalization.CultureInfo.InvariantCulture,out value);
+        if(!Parse(from,out var a)||!Parse(to,out var b)||a<TimeSpan.Zero||b<=a||b>duration)
+            throw new InvalidDataException("Nhập khoảng HH:mm:ss.fff nằm trong thời lượng dự án; thời điểm cuối phải lớn hơn đầu.");
+        return(a,b);
     }
 }

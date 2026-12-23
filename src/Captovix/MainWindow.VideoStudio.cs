@@ -15,7 +15,7 @@ public partial class MainWindow
     {
         bool video=_videoItem!=null;
         bool studio=video&&_videoStudio;
-        if(!video||studio)ResetQuickVideo();
+        if(!video||studio&&_quickVideo)ResetQuickVideo();
         bool quick=video&&_quickVideo&&!studio;
         QuickVideoButton.Visibility=video&&!studio?Visibility.Visible:Visibility.Collapsed;
         QuickVideoButton.Content=quick?"Thoát chỉnh sửa nhanh":"Chỉnh sửa nhanh";
@@ -27,7 +27,7 @@ public partial class MainWindow
         VideoStudioTimeline.Visibility=VideoStudioCommands.Visibility=studio||quick?Visibility.Visible:Visibility.Collapsed;
         VideoAddClipButton.Visibility=VideoSplitButton.Visibility=VideoDeleteClipButton.Visibility=
             VideoExportButton.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
-        VideoStripScroll.MaxHeight=quick?146:238;
+        VideoStripScroll.MaxHeight=studio?double.PositiveInfinity:quick?146:238;
         VideoStudioBack.Visibility=studio?Visibility.Visible:Visibility.Collapsed;
         VideoStudioButton.Visibility=studio?Visibility.Collapsed:Visibility.Visible;
         VideoViewerSeek.Visibility=studio||quick?Visibility.Collapsed:Visibility.Visible;
@@ -46,14 +46,12 @@ public partial class MainWindow
             MainInspectorSplitter.Visibility=Visibility.Visible;
         }
         if(studio){
-            LibraryColumn.MinWidth=0;
-            LibraryColumn.Width=new(0);
-            FilmstripRow.MinHeight=0;
-            FilmstripRow.Height=new(0);
-            FilmstripSplitter.Visibility=LibrarySplitter.Visibility=Visibility.Collapsed;
-            Grid.SetColumn(EditorPane,0);
-            Grid.SetColumnSpan(EditorPane,3);
-        }else ApplyLibraryLayout();
+            MountStudioLayout();
+            ApplyStudioLayout();
+        }else{
+            UnmountStudioLayout();
+            ApplyLibraryLayout();
+        }
         UpdateVideoMarks();
     }
 
@@ -75,8 +73,8 @@ public partial class MainWindow
         var bounds=RestoreBounds;
         _videoStudioWindow=(WindowStyle,ResizeMode,WindowState,bounds);
         WindowState=WindowState.Normal;
-        WindowStyle=WindowStyle.None;
-        ResizeMode=ResizeMode.NoResize;
+        WindowStyle=WindowStyle.SingleBorderWindow;
+        ResizeMode=ResizeMode.CanResize;
         WindowState=WindowState.Maximized;
         UpdateVideoWorkspace();
         RefreshVideoControls();
@@ -96,7 +94,8 @@ public partial class MainWindow
         PauseVideoForEditing();
         _videoStudio=false;
         ResetQuickVideo();
-        ClearVideoAudio();
+        ReleaseVideoDecoderForIdle();
+        UnmountStudioLayout();
         VideoStrip.Show(null,null);
         VideoFavoriteTiles.Children.Clear();
         VideoCalloutTiles.Children.Clear();
@@ -104,9 +103,6 @@ public partial class MainWindow
         _videoShownFavorites=null;
         _videoMotionShownClip=null;
         _previousVideoTracks=null;
-        ClearVideoVisuals();
-        ReleaseCameraPreview();
-
         SetVideoTool(null);
         _selectedVideoTrack=null;
         if(_videoStudioWindow is {} saved){
@@ -124,7 +120,7 @@ public partial class MainWindow
         if(_videoDetaching)return;
         // Release native media synchronously, then render an optional idle poster.
         // Failure or cancellation of the poster cannot keep either decoder open.
-        if(_timeline!=null)SuspendVideoDecoder();else{ReleaseVideoDecoderForIdle();RefreshVideoControls();}
+        if(_timeline!=null)SuspendVideoDecoderCore(true);else{ReleaseVideoDecoderForIdle();RefreshVideoControls();}
         _videoTimer.Interval=TimeSpan.FromMilliseconds(250);
         if(!_videoProjectDirty)_videoTimer.Stop();
     }

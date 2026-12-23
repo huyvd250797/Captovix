@@ -136,7 +136,7 @@ public partial class MainWindow
         if(Surface==null)return;FlushAutoProperties();EndInlineText(true);Surface.CancelInteraction();if(!preserveSelection&&!_morphApplying&&Surface.SelectedIds.Count==1&&Surface.Selected is {} used)_toolRecall.Remember(used);RememberAdaptiveTool(tool);
         if(Surface.Tool==EditorTool.Crop&&tool!=EditorTool.Crop)Surface.ClearCropDraft();
         if(!preserveSelection&&tool is not (EditorTool.Select or EditorTool.Crop))Surface.SelectIds([]);
-        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;if(!preserveSelection){ApplyLatestSavedStyle(tool);RestoreAdaptiveTool(tool);}if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
+        if(tool is not (EditorTool.PixelRectangle or EditorTool.PixelEllipse or EditorTool.PixelLasso))Surface.ClearPixelRegion();Surface.Tool=tool;if(!preserveSelection){ApplyLatestSavedStyle(tool);RestoreAdaptiveTool(tool);RecallDrawingStyle(tool);}if(tool==EditorTool.Crop)Surface.StartCrop();Surface.Cursor=tool==EditorTool.Select?Cursors.Arrow:Cursors.Cross;
         foreach(var button in ToolBox.Children.OfType<Button>()){
             var selected=button.Tag?.ToString()==tool.ToString()||button.Tag?.ToString()=="PixelRectangle"&&Surface.IsPixelTool;button.SetResourceReference(Control.BackgroundProperty,selected?"Accent":"Surface");button.SetResourceReference(Control.ForegroundProperty,selected?"OnAccent":"Text");
         }

@@ -57,4 +57,13 @@ Check(Named("ToolBox").Elements(w+"Button").Select(e=>(string?)e.Attribute("Tag"
 
 Check(doc.Descendants(w+"TextBlock").Any(e=>(string?)e.Attribute("Text")=="Captovix")&&doc.Descendants(w+"Image").Any(e=>((string?)e.Attribute("Source"))?.Contains("BrandMark")==true),"Branded logo/name restored in menu row");
 Check(!doc.Descendants().Any(e=>e.Attribute("Click")?.Value is "Diagnostics_Click" or "PerformanceReport_Click" or "FidelityCheck_Click" or "TestGuide_Click"),"Developer diagnostics/test-guide entrypoints removed");
+Check(Named("StudioHeader").Attribute("Visibility")?.Value=="Collapsed"&&Named("StudioSourcesPane").Attribute("Visibility")?.Value=="Collapsed"&&Named("StudioTimelineDock").Attribute("Visibility")?.Value=="Collapsed","Advanced Studio panels never occupy the ordinary editor");
+Check(Named("StudioTimelineDock").Attribute("Grid.Row")?.Value=="2"&&Named("StudioTimelineDock").Attribute("Grid.ColumnSpan")?.Value=="3","Resizable Studio timeline spans the central workspace");
+Check(Named("StudioInspectorTabs").Elements(w+"Button").Select(e=>e.Attribute("Tag")?.Value).SequenceEqual(new[]{"video","marks","audio","effects"}),"Inspector exposes four working section selectors");
+Check(Named("VideoStudioTimeline").Name==w+"DockPanel"&&Named("VideoStripScroll").Parent==Named("VideoStudioTimeline"),"Timeline scrolling is constrained by its dock panel");
+Check(Named("StudioDuplicateButton").Attribute("Click")?.Value=="VideoEdit_Click"&&Named("StudioDuplicateButton").Attribute("Tag")?.Value=="duplicate","Duplicate command reaches shared timeline transactions");
+Check(Named("MorphingToggle").Ancestors().Contains(Named("EditorSettingsView"))&&!Named("MorphingToggle").Ancestors().Contains(Named("HotkeysSettingsView")),"Morphing belongs to editor behavior settings");
+Check(Named("StudioLayerList").Attribute("SelectionChanged")?.Value=="StudioLayer_Changed","Independent layer selection reaches editor");
+Check(Named("StudioTransition").Elements().Count()==4,"Four transition types are available");
+Check(Named("VideoAudioLanePicker").Elements().Count()==5,"Narration is an independent fifth audio lane");
 Console.WriteLine($"{n} shell layout structure checks passed; rendering still requires Windows.");

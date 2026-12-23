@@ -24,3 +24,24 @@ internal static class VideoExportCommands
         "-f","concat","-safe","1","-i",manifest,"-map","0:v:0","-c:v","copy","-an",
         "-t",Seconds(duration),"-movflags","+faststart",output];
 }
+
+internal static class VideoStudioRenderCommands
+{
+    internal static string Transition(string kind,double elapsed,double fade,double fps)
+    {
+        if(kind is not ("cut" or "fade" or "slideleft" or "wipeleft")||!double.IsFinite(elapsed)||elapsed<=0||!double.IsFinite(fade)||fade<=0||!double.IsFinite(fps)||fps<=0)throw new ArgumentException("Chuyển cảnh không hợp lệ.");
+        string rate=VideoMotion.Number(fps);
+        if(kind=="cut")return $"[0:v]settb=AVTB,setpts=PTS-STARTPTS,fps={rate}[a];[1:v]settb=AVTB,setpts=PTS-STARTPTS,fps={rate}[b];[a][b]concat=n=2:v=1:a=0,format=yuv420p[out]";
+        return $"[0:v]settb=AVTB,setpts=PTS-STARTPTS,fps={rate},tpad=stop_mode=clone:stop_duration={VideoMotion.Number(fade)}[a];[1:v]settb=AVTB,setpts=PTS-STARTPTS,fps={rate}[b];[a][b]xfade=transition={kind}:duration={VideoMotion.Number(fade)}:offset={VideoMotion.Number(elapsed)},format=yuv420p[out]";
+    }
+    internal const string GifGraph="[0:v]fps=15,scale=960:-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=sierra2_4a[out]";
+    internal static string AlphaFilter(VideoMarkTrack track)
+    {
+        double fade=Math.Min(track.AnimationSeconds,(track.AnimationLength??track.Length).TotalSeconds/2);
+        if(fade<=0||track.Entrance=="none"&&track.Exit=="none")return "format=rgba";
+        double origin=(track.Start-track.AnimationOffset).TotalSeconds;string gain="1";
+        if(track.Entrance=="fade")gain+=$"*clip((T-{VideoMotion.Number(origin)})/{VideoMotion.Number(fade)},0,1)";
+        if(track.Exit=="fade")gain+=$"*clip(({VideoMotion.Number(origin+(track.AnimationLength??track.Length).TotalSeconds)}-T)/{VideoMotion.Number(fade)},0,1)";
+        return $"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({gain})'";
+    }
+}

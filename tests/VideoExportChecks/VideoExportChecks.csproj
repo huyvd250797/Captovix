@@ -2,4 +2,4 @@
 <Compile Include="../../src/Captovix/VideoFrameNavigation.cs"/>
 <Compile Include="../../src/Captovix/VideoFfmpegRunner.cs"/>
 <Compile Include="../../src/Captovix/VideoSmartExport.cs"/>
-</ItemGroup></Project>
+</ItemGroup><ItemGroup><Compile Include="../../src/Captovix/VideoStudioSubtitles.cs"/></ItemGroup></Project>

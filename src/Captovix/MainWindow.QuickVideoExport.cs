@@ -17,6 +17,7 @@ internal sealed record QuickExportOptions(int Height=0,int Fps=0,string Codec="l
 }
 public partial class MainWindow
 {
+    private QuickExportOptions _studioExportOptions=new();
     private QuickExportOptions? ChooseQuickExport(VideoProject project, VideoRange[] clips){
         var dialog=new Window{Owner=this,Title="Captovix · Xuất video",Width=530,Height=540,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,ResizeMode=ResizeMode.CanResize};
         var root=new DockPanel{Margin=new Thickness(18)};dialog.Content=root;var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
@@ -24,13 +25,13 @@ public partial class MainWindow
         var body=new StackPanel();root.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});body.Children.Add(new TextBlock{Text="Xuất video",FontSize=22,FontWeight=FontWeights.SemiBold,Margin=new Thickness(4,0,4,6)});
         var info=new TextBlock{Text="Xuất bản sao MP4 · giữ nguyên nguồn và dự án",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4,0,4,12)};info.SetResourceReference(TextBlock.ForegroundProperty,"Muted");body.Children.Add(info);
         ComboBox Field(string label,string[] values){body.Children.Add(new TextBlock{Text=label,Margin=new Thickness(4,3,4,0)});var picker=QuickPicker(values,0);picker.Width=double.NaN;picker.Height=36;body.Children.Add(picker);return picker;}
-        var height=Field("Độ phân giải theo chiều cao",["Theo nguồn / canvas","720 px","1080 px","2160 px"]);var fps=Field("Tốc độ khung hình",["Theo nguồn","24 FPS","30 FPS","60 FPS"]);var codec=Field("Codec",["H.264 · tương thích rộng","H.265 · cần thiết bị hỗ trợ"]);var quality=Field("Chất lượng",["Cao / mặc định","Tối đa","Cân bằng","Tiết kiệm"]);
+        var height=Field("Độ phân giải theo chiều cao",["Theo nguồn / canvas","720 px","1080 px","1440 px","2160 px"]);var fps=Field("Tốc độ khung hình",["Theo nguồn","24 FPS","30 FPS","60 FPS"]);var codec=Field("Codec",["H.264 · tương thích rộng","H.265 · cần thiết bị hỗ trợ"]);var quality=Field("Chất lượng",["Cao / mặc định","Tối đa","Cân bằng","Tiết kiệm"]);
         var audio=new CheckBox{Content="Bao gồm âm thanh",IsChecked=true,Margin=new Thickness(4,8,4,4)};body.Children.Add(audio);
         var tip=new TextBlock{Text="",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};tip.SetResourceReference(TextBlock.ForegroundProperty,"Muted");body.Children.Add(tip);
         var duration = TimeSpan.FromTicks(clips.Sum(clip => clip.Duration.Ticks));
         void Estimate()
         {
-            int px = new[] { 0, 720, 1080, 2160 }[height.SelectedIndex];
+            int px = new[] { 0, 720, 1080, 1440, 2160 }[height.SelectedIndex];
             int rate = new[] { 0, 24, 30, 60 }[fps.SelectedIndex];
             bool original = px == 0 && rate == 0 && codec.SelectedIndex == 0 && quality.SelectedIndex == 0 && audio.IsChecked == true;
             bool exact = original && VideoExportIdentity.CanCopy(project, clips);
@@ -55,9 +56,18 @@ public partial class MainWindow
         foreach (var picker in new[] { height, fps, codec, quality }) picker.SelectionChanged += (_, _) => Estimate();
         audio.Checked += (_, _) => Estimate();
         audio.Unchecked += (_, _) => Estimate();
+        if(_videoStudio){
+            height.SelectedIndex=Math.Max(0,Array.IndexOf(new[]{0,720,1080,1440,2160},_studioExportOptions.Height));
+            fps.SelectedIndex=Math.Max(0,Array.IndexOf(new[]{0,24,30,60},_studioExportOptions.Fps));
+            codec.SelectedIndex=_studioExportOptions.Codec=="libx265"?1:0;
+            quality.SelectedIndex=Math.Max(0,Array.IndexOf(new[]{14,10,20,27},_studioExportOptions.Quality));
+            audio.IsChecked=_studioExportOptions.Audio;
+        }
         Estimate();
         if(dialog.ShowDialog()!=true)return null;
-        return new(new[]{0,720,1080,2160}[height.SelectedIndex],new[]{0,24,30,60}[fps.SelectedIndex],codec.SelectedIndex==0?"libx264":"libx265",new[]{14,10,20,27}[quality.SelectedIndex],audio.IsChecked==true);
+        var result=new QuickExportOptions(new[]{0,720,1080,1440,2160}[height.SelectedIndex],new[]{0,24,30,60}[fps.SelectedIndex],codec.SelectedIndex==0?"libx264":"libx265",new[]{14,10,20,27}[quality.SelectedIndex],audio.IsChecked==true);
+        if(_videoStudio)_studioExportOptions=result;
+        return result;
     }
     private static async Task ExportQuickProjectAsync(VideoProject project,string destination,VideoRange[] clips,TimeSpan at,QuickExportOptions options,IProgress<double> progress,CancellationToken token,bool smart,Action<double>? encoderSpeed){
         if(project.Inputs.Select(i=>i.Path).Concat(project.Cameras.Values.Select(c=>c.Path)).Any(p=>SamePath(p,destination)))throw new IOException("Không được ghi đè nguồn video.");

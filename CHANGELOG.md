@@ -1,3 +1,19 @@
+# Captovix V1.79.1 — Advanced Studio & Editor Personalization
+
+Bản source candidate nâng cấp từ V1.79.0, triển khai phạm vi đã chốt. Đã kiểm tra biên dịch đích Windows từ Linux; nghiệm thu tương tác, micro và hiệu năng trên Windows vẫn bắt buộc.
+
+- Cài đặt → Trình chỉnh sửa → Hành vi công cụ: **Tự động chuyển đổi đối tượng**, mặc định bật. Đổi công cụ khi tắt không sửa đối tượng; định dạng công cụ vừa dùng vẫn được nhớ. Giá trị người dùng đã lưu được giữ.
+- Studio: lớp ảnh/logo nhúng trong dự án, vị trí/kích thước, khóa/ẩn và thứ tự lớp; phụ đề SRT; hiệu ứng mờ dần vào/ra; Cut/Cross Dissolve/Slide Left/Wipe Left; thu/nhập thuyết minh trên track riêng.
+- Xuất vùng Timeline MP4 hoặc GIF và xem bản dựng đầy đủ hiệu ứng. Đóng native decoder trước khi khôi phục bố cục; hủy thumbnail/audio nền, giữ lưu dữ liệu an toàn.
+- Giữ đủ 27 bộ kiểm thử bắt buộc. Xem `docs/V1.79.1-VALIDATION.md` và `docs/V1.79.1-SCOPE.md` để biết kết quả và giới hạn thực tế.
+
+# Captovix V1.79.0 — Advanced Video Studio (source candidate)
+
+- Reorganized Studio with independent clip navigation, preview/transport, grouped inspector, and resizable timeline. Three panels can be resized, hidden and restored; layout is saved separately from image editor.
+- Colored clip/annotation/subtitle lanes, snapping, optional bounded filmstrip, duplicate clip with independent annotation copies, trim shortcuts, editable SRT import/export and studio frame extraction.
+- Exposes existing zoom/pan keyframes, cue effects, audio waveform and mixing, speed/hold/fades, crop and privacy tools in grouped inspector. MP4 export options include 1440p and session recall.
+- Keeps the 27 mandatory candidate suites and recovery gates. Windows compile and runtime pending. See docs/V1.79.0-VALIDATION.md for scope and limitations.
+
 # Captovix V1.78.4 BuildFix - template-scoped shell layout checks
 
 - Fix ambiguous PART_Track lookup in ShellLayoutChecks; validate ScrollBar and PercentageSlider separately. Run the unchanged mandatory layout suite early in preflight as well. No production code or version change.

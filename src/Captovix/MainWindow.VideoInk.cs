@@ -22,7 +22,7 @@ public partial class MainWindow
         VideoFocusOptions.Visibility=(kind is VideoMarkKind.Highlight or VideoMarkKind.Spotlight)?Visibility.Visible:Visibility.Collapsed;
         VideoMaskOptions.Visibility=kind==VideoMarkKind.Blur?Visibility.Visible:Visibility.Collapsed;
         VideoLensOptions.Visibility=kind==VideoMarkKind.Magnifier?Visibility.Visible:Visibility.Collapsed;
-        VideoAngleOptions.Visibility=mark.SamplesVideo?Visibility.Collapsed:Visibility.Visible;
+        VideoAngleOptions.Visibility=mark.SamplesVideo||mark.Kind==VideoMarkKind.Image?Visibility.Collapsed:Visibility.Visible;
         VideoInkStrokeOpacity.Value=style.StrokeOpacity;
         VideoInkFillOpacity.Value=style.FillOpacity;
         VideoInkFocus.Value=style.Focus;

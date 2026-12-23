@@ -21,11 +21,14 @@ def emit(text):
     print(text.encode(sys.stdout.encoding or 'utf-8',errors='replace').decode(sys.stdout.encoding or 'utf-8'),flush=True)
 for project in projects:
     name=project.stem; start=time.monotonic(); log=a.output/(name+'.log'); print('RUN '+name,flush=True)
-    command=['dotnet','run','--project',str(project),'-c','Release','-p:Platform=x64']
+    command=['dotnet','run','--no-build','--project',str(project),'-c','Release','-p:Platform=x64']
+    compile_command=['dotnet','build',str(project),'-c','Release','-p:Platform=x64','-m:1','-p:BuildInParallel=false','--nologo']
     if name=='InstallerContractChecks':command+=['--',str(root)]
     try:
         with log.open('w',encoding='utf-8') as out:
-            rc=subprocess.run(command,cwd=root,stdout=out,stderr=subprocess.STDOUT,timeout=900).returncode
+            rc=subprocess.run(compile_command,cwd=root,stdout=out,stderr=subprocess.STDOUT,timeout=900).returncode
+            if rc==0:
+                rc=subprocess.run(command,cwd=root,stdout=out,stderr=subprocess.STDOUT,timeout=900).returncode
         status='PASS' if rc==0 else 'FAIL'
     except (subprocess.TimeoutExpired,OSError) as ex:
         status='FAIL';rc=-1

@@ -1,0 +1,189 @@
+{
+  "version": "1.79.1",
+  "platform": "Linux cross-compilation to win-x64, .NET SDK 10.0.101",
+  "candidate_suites": [
+    {
+      "suite": "LibraryRetentionChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 2.43
+    },
+    {
+      "suite": "StartupResourceChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 2.22
+    },
+    {
+      "suite": "CalloutGestureChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 2.66
+    },
+    {
+      "suite": "CalloutInteractionWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 28.76
+    },
+    {
+      "suite": "CompositionWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 6.03
+    },
+    {
+      "suite": "MultiPointerCalloutWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 4.81
+    },
+    {
+      "suite": "CaptureBoundsChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 1.85
+    },
+    {
+      "suite": "CaptureBoundsWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.06
+    },
+    {
+      "suite": "UpdateChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 2.7
+    },
+    {
+      "suite": "CoreDataSafetyWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.94
+    },
+    {
+      "suite": "EditorWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 27.62
+    },
+    {
+      "suite": "TextStudioWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 6.79
+    },
+    {
+      "suite": "ConnectorWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.9
+    },
+    {
+      "suite": "FocusPrivacyWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 27.7
+    },
+    {
+      "suite": "SmartLibraryWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 6.73
+    },
+    {
+      "suite": "ShellLayoutChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 2.06
+    },
+    {
+      "suite": "SafeStorageWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.7
+    },
+    {
+      "suite": "QuickCaptureExperienceWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.54
+    },
+    {
+      "suite": "AdaptiveEditorWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.47
+    },
+    {
+      "suite": "SmartAnnotationWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.1
+    },
+    {
+      "suite": "OcrChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 1.83
+    },
+    {
+      "suite": "OcrWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.5
+    },
+    {
+      "suite": "OcrPrivacyLibraryWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.76
+    },
+    {
+      "suite": "RecordingExperienceWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.35
+    },
+    {
+      "suite": "CaptureWorkflowChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 6.08
+    },
+    {
+      "suite": "VideoExportChecks",
+      "build": "PASS",
+      "runtime": "PASS",
+      "seconds": 12.44
+    },
+    {
+      "suite": "QuickVideoEditorWindowsChecks",
+      "build": "PASS",
+      "runtime": "WINDOWS_PENDING",
+      "seconds": 5.88
+    }
+  ],
+  "windows_runtime": "PENDING",
+  "installer_and_runtime_publish": "PENDING",
+  "recovery_simulation": {
+    "total": 13,
+    "passed": 12,
+    "platform_skipped": 1
+  },
+  "source_guards": "PASS",
+  "main_build": "PASS",
+  "recovery_build": "PASS",
+  "targeted_assertions": {
+    "ShellLayoutChecks": 51,
+    "CaptureWorkflowChecks": 163,
+    "VideoExportChecks": 64
+  },
+  "final_main_build": {
+    "status": "PASS",
+    "errors": 0,
+    "warnings": 2,
+    "warning": "Existing CS0414 _videoPosterFailed (reported during temporary WPF and main compile)"
+  }
+}

@@ -1,3 +1,19 @@
+# Captovix V1.79.1 — Advanced Studio & Editor Personalization
+
+Bản source candidate nâng cấp từ V1.79.0, triển khai phạm vi đã chốt. Đã kiểm tra biên dịch đích Windows từ Linux; nghiệm thu tương tác, micro và hiệu năng trên Windows vẫn bắt buộc.
+
+- Cài đặt → Trình chỉnh sửa → Hành vi công cụ: **Tự động chuyển đổi đối tượng**, mặc định bật. Đổi công cụ khi tắt không sửa đối tượng; định dạng công cụ vừa dùng vẫn được nhớ. Giá trị người dùng đã lưu được giữ.
+- Studio: lớp ảnh/logo nhúng trong dự án, vị trí/kích thước, khóa/ẩn và thứ tự lớp; phụ đề SRT; hiệu ứng mờ dần vào/ra; Cut/Cross Dissolve/Slide Left/Wipe Left; thu/nhập thuyết minh trên track riêng.
+- Xuất vùng Timeline MP4 hoặc GIF và xem bản dựng đầy đủ hiệu ứng. Đóng native decoder trước khi khôi phục bố cục; hủy thumbnail/audio nền, giữ lưu dữ liệu an toàn.
+- Giữ đủ 27 bộ kiểm thử bắt buộc. Xem `docs/V1.79.1-VALIDATION.md` và `docs/V1.79.1-SCOPE.md` để biết kết quả và giới hạn thực tế.
+
+# Captovix V1.79.0 — Advanced Video Studio (source candidate)
+
+- Reorganized Studio with independent clip navigation, preview/transport, grouped inspector, and resizable timeline. Three panels can be resized, hidden and restored; layout is saved separately from image editor.
+- Colored clip/annotation/subtitle lanes, snapping, optional bounded filmstrip, duplicate clip with independent annotation copies, trim shortcuts, editable SRT import/export and studio frame extraction.
+- Exposes existing zoom/pan keyframes, cue effects, audio waveform and mixing, speed/hold/fades, crop and privacy tools in grouped inspector. MP4 export options include 1440p and session recall.
+- Keeps the 27 mandatory candidate suites and recovery gates. Windows compile and runtime pending. See docs/V1.79.0-VALIDATION.md for scope and limitations.
+
 # Captovix V1.78.4 — Smart Library & Image Workspace
 
 - Compact new canvas, independent image duplication, persistent drag ordering, reverse ordered batch copy and region paste Fill.
@@ -71,7 +87,7 @@
 | V1.78.0 | Quick Video Editor | Baseline BuildFix2 |
 | V1.78.1 | Quick Video Editor Completion & Polish | Source baseline |
 | V1.78.2 | Smart Object Memory & Studio Performance | Source candidate; Windows acceptance pending |
-| V1.79.0 | Advanced Video Studio | Planned |
+| V1.79.0 | Advanced Video Studio | Source candidate; Windows gate pending |
 | V1.80.0 | Step-by-Step Documentation | Planned |
 | V1.81.0 | Productivity Tools | Planned |
 | V1.82.0 | Performance & Accessibility | Planned |
@@ -502,3 +518,14 @@ Nghiên cứu tiếp ngoài phạm vi1.17: inpainting nền phức tạp, tự �
 
 | V1.68.1 — 1080p Recording Sharpness Fix | Giữ chi tiết1080p | Trả Quality mode, bỏ retag quay, preview gốc, copy không tái nén, CRF14 | Test media/byte/geometry | So Windows cùng preset | Đã triển khai; chờ Windows |
 | V1.68.2 — Retention Startup Stability Fix | Khởi động ổn định | Kiểm delay trước khi gán timer, giữ dọn bù, cô lập lỗi | Không migration; giữ license/dữ liệu | Retention checks và cài đè Windows | Đã sửa source; chờ build và nghiệm thu Windows |
+
+## Sau V1.79.1
+
+| Phiên bản | Mục tiêu | Chức năng chính | Kỹ thuật / dữ liệu | Điều kiện hoàn thành | Phụ thuộc |
+|---|---|---|---|---|---|
+| V1.79.1 | Cá nhân hóa Editor và hoàn thiện Studio | 7 nhóm trong V1.79.1-SCOPE.md | schema9; không SQL migration | Windows gate, kiểm tra UI/micro và benchmark | Source candidate; chờ nghiệm thu |
+| V1.80.0 | Step-by-Step Documentation | Biên soạn hướng dẫn theo bước, ảnh/chú thích, xuất tài liệu | Tài liệu, template và export | Luồng tạo/lưu/xuất hoạt động | Sau nghiệm thu V1.79.1 |
+| V1.81.0 | Productivity Tools | Tiện ích năng suất theo roadmap gốc | Chốt chi tiết khi chọn triển khai | Kiểm thử theo phạm vi được chọn | V1.80.0 |
+| V1.82.0 | Performance & Accessibility | Hiệu năng và khả năng tiếp cận | Đo và tối ưu theo workload | Benchmark thực và nghiệm thu | Roadmap gốc |
+| V1.83.0 | Release Management | Quản lý phát hành | Củng cố update/recovery | Build/release gates | Roadmap gốc |
+| V2.0.0 | Captovix Professional | Hoàn thiện sản phẩm | Tích hợp các module | Nghiệm thu toàn bộ | Các mốc trước |

@@ -29,6 +29,15 @@ try{
     Check(quickTimeline.TrimRange(S(.25),S(2.5),S(.03))&&quickTimeline.Project.Duration==S(2.25),"Quick trim applies both endpoints in one transaction");
     Check(quickTimeline.Undo()&&quickTimeline.Project.Duration==S(3)&&quickTimeline.Redo()&&quickTimeline.Project.Duration==S(2.25),"Quick trim shares Studio undo/redo");
     Check(!quickTimeline.TrimRange(S(0),S(2.5),S(.03)),"Quick trim rejects range outside selected source");
+    var studio=new VideoTimeline(project with{Clips=[new(S(0),S(3)){Number=1}],Position=S(0),SelectedClip=0,NextClipNumber=2});
+    var subtitles=VideoStudioSubtitles.Parse("1\r\n00:00:00,200 --> 00:00:01,500\r\nHướng dẫn",S(3));
+    Check(subtitles.Length==1&&subtitles[0].IsSubtitle&&subtitles[0].Mark.IsValid(),"Advanced Studio imports editable SRT track");
+    Check(studio.AppendTracks(subtitles)&&studio.Duplicate()&&studio.Project.Duration==S(6),"Duplicate append with annotations");
+    studio.Project.Validate();
+    Check(studio.Project.Tracks.Length==2&&studio.Project.Tracks[1].Start==S(3.2)&&studio.Project.Tracks[1].Id!=subtitles[0].Id,"Duplicated annotation offsets and IDs independent");
+    Check(studio.Undo()&&studio.Project.Clips.Length==1&&studio.Redo()&&studio.Project.Clips.Length==2,"Duplicate participates in undo and redo");
+    Check(VideoStudioSubtitles.Parse(VideoStudioSubtitles.Format(studio.Project.Tracks),S(6)).Length==2,"SRT format roundtrip");
+    try{VideoStudioSubtitles.Parse("1\n00:00:00,000 --> 00:00:09,000\nBad",S(3));throw new Exception("Invalid subtitle accepted");}catch(InvalidDataException){Check(true,"Reject subtitle beyond timeline");}
     TimeSpan offset=S(0);
     for(int i=0;i<clips.Length;i++){
         var clip=clips[i];long frames=VideoExportTiming.Frames(offset,clip.Duration,30);
@@ -121,6 +130,54 @@ try{
     Check(VideoFrameNavigation.Neighbor(timestamps,timestamps[3],S(0),S(1),1)==timestamps[4] &&
         VideoFrameNavigation.Neighbor(timestamps,timestamps[3],S(0),S(1),-1)==timestamps[2],
         "Frame navigation selects adjacent VFR timestamps in both directions");
+    var stateProject=project with{Clips=[new(S(0),S(3)){Number=1}],Position=S(0),SelectedClip=0,NextClipNumber=2,Tracks=[]};
+    var state=new VideoTimeline(stateProject);
+    var layer=VideoStudioSubtitles.Create(S(.2),S(2.5),"Nội dung lớp");
+    Check(state.AppendTracks([layer])&&state.SetTrackState(layer.Id,true,true),"Lock an editable subtitle layer");
+    Check(!state.SetTrack(layer with{Mark=layer.Mark with{Text="Changed"}})&&!state.RemoveTrack(layer.Id)&&!state.MoveTrack(layer.Id,1),"Locked layer rejects content, deletion and ordering mutations");
+    Check(state.SetTrackState(layer.Id,false,true)&&state.Project.Tracks[0].Locked&&!state.Project.Tracks[0].Visible,"Visibility and locking are independent");
+    Check(state.Undo()&&state.Project.Tracks[0].Visible&&state.Redo()&&!state.Project.Tracks[0].Visible,"Layer state participates in Undo/Redo");
+    var statePath=Path.Combine(root,"states.cvxvideo");state.Project.Save(statePath);var reopened=VideoProject.Open(statePath);
+    Check(reopened.Tracks[0].Locked&&!reopened.Tracks[0].Visible&&reopened.Tracks[0].IsSubtitle,"Project roundtrip preserves lock/visibility/subtitle state");
+    var animated=layer with{Entrance="fade",Exit="fade",AnimationSeconds=.4};
+    Check(animated.Alpha(S(.2))==0&&animated.Alpha(S(.4)) is >.49 and <.51&&animated.Alpha(S(2.5))==0,"Animation alpha at in/mid/out boundaries");
+    var sliced=animated.Slice(S(.4),S(2))!;
+    Check(Math.Abs(sliced.Alpha(S(0))-.5)<.01,"Slicing preserves animation phase instead of restarting fade");
+    Check(VideoStudioRules.Range("00:00:00.200","00:00:02.000",S(3))==(S(.2),S(2)),"Range validation accepts exact timecodes");
+    try{VideoStudioRules.Range("00:00:02","00:00:01",S(3));throw new Exception("Reversed range accepted");}catch(InvalidDataException){Check(true,"Range rejects reversed intervals");}
+    var narration=stateProject with{AudioTracks=[new(VideoAudioLane.Narration){File=input,Offset=S(.2),OutPoint=S(1),MusicDuration=S(3)}]};
+    narration.Validate();Check(VideoAudioPlan.Create(narration,File.Exists).Any(x=>x.Lane==VideoAudioLane.Narration&&x.At==S(.2)),"Independent narration track retains placement");
+    var narrationMix=await VideoAudioRender.RenderAsync(narration,Path.Combine(root,"narration"),true,CancellationToken.None);
+    Check(narrationMix.Peaks.Length==5&&new FileInfo(narrationMix.Path).Length>44,"Five-lane narration is mixed into a real WAV");
+    string first=Path.Combine(root,"transition-a.mp4"),next=Path.Combine(root,"transition-b.mp4");
+    Run(["-f","lavfi","-i","color=red:s=160x90:r=30:d=1","-c:v","libx264","-pix_fmt","yuv420p","-threads","1",first]);
+    Run(["-f","lavfi","-i","color=blue:s=160x90:r=30:d=1","-c:v","libx264","-pix_fmt","yuv420p","-threads","1",next]);
+    foreach(var kind in new[]{"cut","fade","slideleft","wipeleft"}){
+        string destination=Path.Combine(root,"transition-"+kind+".mp4");
+        Run(["-i",first,"-i",next,"-filter_complex_threads","1","-filter_complex",VideoStudioRenderCommands.Transition(kind,1,.4,30),"-map","[out]","-an","-t","2","-c:v","libx264","-threads","1",destination]);
+        var info=await VideoProbe.ReadAsync(destination,CancellationToken.None);
+        Check(Math.Abs(info.Duration.TotalSeconds-2)<.08,"Transition preserves authored timeline duration: "+kind);
+        var beforeColor=Run(["-ss","0.5","-i",destination,"-frames:v","1","-vf","scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]);
+        var afterColor=Run(["-ss","1.8","-i",destination,"-frames:v","1","-vf","scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]);
+        Check(beforeColor[0]>150&&afterColor[2]>150,"Transition keeps leading and following clip content: "+kind);
+        if(kind=="fade"){
+            var middle=Run(["-ss","1.2","-i",destination,"-frames:v","1","-vf","scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]);
+            Check(middle[0]>50&&middle[2]>50,"Cross dissolve blends real outgoing/incoming pixels");
+        }
+    }
+    string gif=Path.Combine(root,"range.gif");
+    Run(["-ss","0.2","-i",first,"-t","0.5","-filter_complex_threads","1","-filter_complex",VideoStudioRenderCommands.GifGraph,"-map","[out]","-an","-loop","0",gif]);
+    Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(gif),0,3)=="GIF","Range GIF contains valid palette encoded animation");
+    string ink=Path.Combine(root,"alpha.png"),animatedFile=Path.Combine(root,"alpha.mp4");
+    Run(["-f","lavfi","-i","color=green:s=160x90","-frames:v","1","-threads","1",ink]);
+    var imageMark=new VideoMark(VideoMarkKind.Image,.1,.1,.4,.4,"",0){ImagePng=Convert.ToBase64String(File.ReadAllBytes(ink))};
+    Check(imageMark.IsValid()&&!((imageMark with{ImagePng="broken"}).IsValid()),"Embedded image accepts valid PNG and rejects corrupt payload");
+    var pictureProject=stateProject with{Tracks=[new(Guid.NewGuid(),S(0),S(1),imageMark)]};
+    var imageProjectPath=Path.Combine(root,"image-layer.cvxvideo");pictureProject.Save(imageProjectPath);
+    Check(VideoProject.Open(imageProjectPath).Tracks[0].Mark.ImagePng==imageMark.ImagePng,"Embedded PNG image survives project roundtrip without external paths");
+    var fadeTrack=VideoStudioSubtitles.Create(S(0),S(1),"test") with{Entrance="fade",Exit="fade",AnimationSeconds=.4};
+    Run(["-i",first,"-loop","1","-framerate","30","-i",ink,"-filter_complex_threads","1","-filter_complex",$"[1:v]{VideoStudioRenderCommands.AlphaFilter(fadeTrack)}[ink];[0:v][ink]overlay=shortest=1[out]","-map","[out]","-t","1","-c:v","libx264","-threads","1",animatedFile]);
+    Check((await VideoProbe.ReadAsync(animatedFile,CancellationToken.None)).Duration>S(.9),"Production annotation alpha filter renders real video");
     Console.WriteLine($"{checks} real export checks passed");
 }finally{Directory.Delete(root,true);}
 

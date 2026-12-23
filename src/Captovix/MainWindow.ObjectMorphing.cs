@@ -4,7 +4,21 @@ public partial class MainWindow
 {
     private readonly ToolRecall _toolRecall=new();
     private bool _morphApplying;
-    private void Morphing_Changed(object sender,RoutedEventArgs e){if(!_captureConfirmReady||_busy)return;try{var draft=_workflow.Clone();draft.SmartObjectMorphing=MorphingToggle.IsChecked==true;SaveWorkflow(draft);}catch(Exception error){App.Log(error);_captureConfirmReady=false;MorphingToggle.IsChecked=_workflow.SmartObjectMorphing;_captureConfirmReady=true;SetStatus(error.Message);}}
+    private void Morphing_Changed(object sender,RoutedEventArgs e){if(!_captureConfirmReady||_busy)return;try{var draft=_workflow.Clone();draft.SmartObjectMorphing=MorphingToggle.IsChecked==true;SaveWorkflow(draft);SetStatus(draft.SmartObjectMorphing?"Đã bật tự động chuyển đổi đối tượng.":"Đã tắt tự động chuyển đổi; công cụ vẫn nhớ định dạng vừa dùng.");}catch(Exception error){App.Log(error);_captureConfirmReady=false;MorphingToggle.IsChecked=_workflow.SmartObjectMorphing;_captureConfirmReady=true;SetStatus(error.Message);}}
+    private void ResetMorphing_Click(object sender,RoutedEventArgs e)=>MorphingToggle.IsChecked=true;
+    private void RecallDrawingStyle(EditorTool tool)
+    {
+        if(_skipSavedStyle)return;
+        AnnotationKind kind;
+        if(tool==EditorTool.Shape)kind=_toolRecall.ShapeOr(Surface.ShapeKind);
+        else if(!Enum.TryParse(tool.ToString(),out kind))return;
+        if(_toolRecall.Find(kind) is not {} style)return;
+        var dest=FocusStudio.Supports(kind)?Surface.FocusDefaultsFor(kind):TextStudio.IsText(kind)?Surface.TextDefaultsFor(kind):Surface.ShapeDefaults;
+        ToolRecall.ApplyFormatting(style,dest);
+        Surface.InkColor=style.Color;Surface.StrokeSize=style.Stroke;Surface.TextSize=style.FontSize;Surface.EffectSize=style.EffectSize;
+        Surface.ArrowRoute=style.Route;
+        if(tool==EditorTool.Shape)Surface.ShapeKind=kind;
+    }
     private void RememberCommittedTool(){if(!_morphApplying&&_editorReady&&ReferenceEquals(_session,Surface.Session)&&Surface.SelectedIds.Count==1&&Surface.Selected is {} a)_toolRecall.Remember(a);}
     private void SelectUserTool(EditorTool tool)=>SelectUserToolVariant(tool,null,null);
     private void SelectUserToolVariant(EditorTool tool,AnnotationKind? variant,Annotation? explicitStyle)
